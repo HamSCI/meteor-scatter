@@ -19,6 +19,7 @@ uses; see :mod:`meteor_scatter.core.ch_tailer`).
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import signal
@@ -31,6 +32,7 @@ from meteor_scatter.config import (
     derive_source_key,
     get_freqs,
     get_msqp,
+    get_variant,
     resolve_radiod_status,
 )
 # ChannelSink imports numpy via meteor_scatter.core.stream — kept under
@@ -269,6 +271,11 @@ class MeteorScatterRecorder:
         reporter_id: Optional[str] = None,
     ):
         self._config = config
+        self._variant = get_variant(config)
+        if self._variant:
+            logger.info(
+                "variant %s: side-by-side instance; spots stay local "
+                "(no sender, sink rows local=1)", self._variant)
         self._reporter_id = reporter_id
         # Accept dict (legacy single-source) or list (multi-source).
         # Internal storage is always a list for uniform iteration.
@@ -535,14 +542,18 @@ class MeteorScatterRecorder:
         # the flag stays False to keep the server from double-posting.
         # "off"/"none"/"disabled" start no sender here and flag False, so a
         # host's hs-uploader daemon (psk-pskreporter) posts the rows.
-        forward_flag = self._delivery_mode() == "deposit"
+        forward_flag = self._effective_delivery_mode() == "deposit"
 
         # One shared cycle batcher per process; every ReceiverManager's
         # tailers receive the same batcher reference, so spots collapse
         # into one batch per (cycle, source) before the SQLite write.
         if self._cycle_batcher is None:
+            # A variant's rows are local: kept for review, never uploaded.
             self._cycle_batcher = MeteorScatterCycleBatcher(
-                writer_factory=_default_writer_factory,
+                writer_factory=(
+                    functools.partial(_default_writer_factory, local=True)
+                    if getattr(self, "_variant", None)
+                    else _default_writer_factory),
             )
             self._cycle_batcher.start()
 
@@ -697,6 +708,14 @@ class MeteorScatterRecorder:
             os.environ.get("METEOR_SCATTER_DELIVERY_MODE") or "deposit"
         ).strip().lower()
 
+    def _effective_delivery_mode(self) -> str:
+        """_delivery_mode, except that a variant instance never delivers: it records the
+        control's radiod under the control's reporter id (config.VARIANTS), so its spots would
+        arrive twice.  "off" here, with its sink rows written local."""
+        if getattr(self, "_variant", None):
+            return "off"
+        return self._delivery_mode()
+
     def _start_uploaders(self) -> None:
         # MSK144 spots are attempted QSOs → published to PSKReporter the
         # same way FT4/FT8 are.  A single HsPskReporterUploader thread
@@ -709,7 +728,7 @@ class MeteorScatterRecorder:
         # METEOR_SCATTER_DELIVERY_MODE controls this: "direct" (explicit
         # config only) runs the uploader; "deposit" (default)/"off"/"none" leaves spots in the
         # sink only (deposit → the server forwards; see _delivery_mode).
-        mode = self._delivery_mode()
+        mode = self._effective_delivery_mode()
         if mode in ("deposit", "off", "none", "disabled"):
             logger.info(
                 "METEOR_SCATTER_DELIVERY_MODE=%s — PSKReporter uploader "

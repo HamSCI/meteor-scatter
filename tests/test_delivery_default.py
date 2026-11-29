@@ -37,3 +37,29 @@ def test_unset_mode_starts_no_sender_and_flags_rows_for_the_server():
 def test_direct_stays_reachable_by_explicit_config():
     with mock.patch.dict(os.environ, {"METEOR_SCATTER_DELIVERY_MODE": "direct"}):
         assert r.MeteorScatterRecorder._delivery_mode() == "direct"
+
+
+def test_variant_never_delivers_and_writes_local_rows():
+    # A variant records the control's radiod under the control's reporter id
+    # (config.VARIANTS): deposit in its env must not send every spot twice.
+    rec, rx = _rec()
+    rec._variant, rec._cycle_batcher = "f32", None
+    with mock.patch.dict(os.environ, {"METEOR_SCATTER_DELIVERY_MODE": "deposit"}), \
+            mock.patch.object(r, "HsPskReporterUploader") as sender, \
+            mock.patch.object(r, "MeteorScatterCycleBatcher") as batcher:
+        rec._start_uploaders()
+        rec._start_all_ch_tailers()
+    sender.assert_not_called()
+    assert rx.start_ch_tailers.call_args.kwargs["forward_flag"] is False
+    factory = batcher.call_args.kwargs["writer_factory"]
+    assert factory.keywords == {"local": True}
+
+
+def test_local_factory_asks_the_writer_for_local_rows():
+    from meteor_scatter.core import ch_tailer
+    fake = mock.Mock()
+    with mock.patch.dict("sys.modules", {"hs_uploader.sink": mock.Mock(Writer=fake)}):
+        ch_tailer._default_writer_factory(50, local=True)
+        ch_tailer._default_writer_factory(50)
+    assert fake.from_env.call_args_list[0].kwargs["local"] is True
+    assert "local" not in fake.from_env.call_args_list[1].kwargs

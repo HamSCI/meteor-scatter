@@ -508,7 +508,7 @@ class ChTailer:
         return CallHashTable.load_or_new(path)
 
 
-def _default_writer_factory(batch_rows: int):
+def _default_writer_factory(batch_rows: int, local: bool = False):
     """Lazy-import `hs_uploader.sink.Writer` for the shared ``psk.spots``.
 
     This import only happens when a tailer actually starts (falling back
@@ -534,7 +534,14 @@ def _default_writer_factory(batch_rows: int):
     except ImportError:
         # Fallback for one release: sigmond's older import name.
         from sigmond.hamsci_sink import Writer
+    if not local:
+        return Writer.from_env(
+            table="spots", mode="psk",
+            schema_version=2, batch_rows=batch_rows,
+        )
+    # An hs-uploader too old for local= raises TypeError here, and the batcher
+    # then stores nothing: better than a second upload of every spot.
     return Writer.from_env(
         table="spots", mode="psk",
-        schema_version=2, batch_rows=batch_rows,
+        schema_version=2, batch_rows=batch_rows, local=True,
     )

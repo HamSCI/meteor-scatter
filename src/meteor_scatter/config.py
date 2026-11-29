@@ -300,10 +300,62 @@ def load_config(path: Path | None = None) -> dict:
             f"(frames; ~50 Hz at default blocktime); got {lifetime!r}"
         )
 
+    _apply_variant(raw)
+
     # [msqp] is validated where it is used, not here: the daemon logs a bad block and runs
     # without an archive (recorder._build_msqp_runtimes), `validate` warns, `config apply`
     # refuses, and `msqp package` / `draft` refuse.  A typo there must never stop decoding.
     return raw
+
+
+# A variant is a second instance that records the same radiod and reporter id as the station's
+# own instance, for a side-by-side test (Geminids 2026: F32 I/Q against the 16-bit USB control).
+# `[instance] variant = "f32"` sets it; `smd admin instance add <client> <id> --variant f32`
+# writes it.  A variant keeps its spool, spot log and archive apart from the control's (the
+# spool and log are keyed by radiod status, which the two share) and never delivers: its sink
+# rows are written local, which no upload source reads, and it starts no sender.  Otherwise
+# every spot would reach wsprdaemon.org and PSKReporter twice under one reporter id.
+VARIANTS: dict[str, dict[str, Any]] = {
+    # capture = "iq" is the point of the variant, so it overrides the copied [radiod.msk144];
+    # the archive cap defaults higher because every decoded slot keeps its F32 I/Q.
+    "f32": {"capture": "iq", "archive_max_gb": 20.0},
+}
+
+
+def get_variant(config: dict) -> Optional[str]:
+    """The `[instance] variant` this config names, lower-cased, or None.  Raises ValueError
+    for a variant meteor-scatter does not know."""
+    inst = config.get("instance")
+    v = inst.get("variant") if isinstance(inst, dict) else None
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    if not isinstance(v, str) or v.strip().lower() not in VARIANTS:
+        raise ValueError(f"instance.variant must be one of {sorted(VARIANTS)}; got {v!r}")
+    return v.strip().lower()
+
+
+def _apply_variant(raw: dict) -> None:
+    """Give a variant instance its own spool, log and archive, and its variant's settings.
+    Idempotent: a directory that already ends in the variant's name is left as it is, so a
+    config written before variants existed (spool_dir = ".../f32") keeps its paths."""
+    variant = get_variant(raw)
+    if variant is None:
+        return
+    spec = VARIANTS[variant]
+    for key in ("spool_dir", "log_dir"):
+        d = str(raw["paths"][key]).rstrip("/")
+        if Path(d).name != variant:
+            raw["paths"][key] = f"{d}/{variant}"
+    msqp = raw.setdefault("msqp", {})
+    if isinstance(msqp, dict):
+        adir = str(msqp.get("archive_dir", MSQP_DEFAULTS["archive_dir"])).rstrip("/")
+        if not adir.endswith(f"-{variant}"):
+            msqp["archive_dir"] = f"{adir}-{variant}"
+        msqp.setdefault("archive_max_gb", spec["archive_max_gb"])
+    blocks = raw.get("radiod", [])
+    for block in [blocks] if isinstance(blocks, dict) else blocks:
+        if isinstance(block, dict):
+            block.setdefault("msk144", {})["capture"] = spec["capture"]
 
 
 def resolve_radiod_block(config: dict, radiod_id: str | None) -> dict:

@@ -99,6 +99,7 @@ Not present in the template; defaulted by `config.load_config()`.
 | Key | Default | Meaning |
 |---|---|---|
 | `reporter_id` | *(none)* | The per-instance reporter identity written onto every spot row (contract §19). Resolution order: `[instance].reporter_id` → `STATION_REPORTER_ID` from coordination.env → the radiod hostname, with a loud warning, because that fallback misattributes uploads all the way to PSKReporter. The unit hands the daemon `STATION_REPORTER_ID` from `/etc/sigmond/coordination.env` and then `/etc/meteor-scatter/env/<instance>.env`; the later file wins. sudo drops the variable, so a command run under sudo (`msqp package`) reads it from those same files. |
+| `variant` | *(none)* | Makes this a side-by-side instance of the station's own: same radiod, same reporter id. The one variant today, `"f32"`, captures F32 I/Q (`capture = "iq"` on every `[radiod.msk144]`), appends `/f32` to `spool_dir` and `log_dir` and `-f32` to `msqp.archive_dir` (each unless it already ends that way), and defaults `msqp.archive_max_gb` to 20. A variant never delivers: it starts no sender, whatever `METEOR_SCATTER_DELIVERY_MODE` says, and writes its sink rows `local = 1`, which no upload reads. Otherwise every spot would arrive twice under one reporter id. `smd admin instance add meteor-scatter <id> --variant f32` writes it. |
 
 ## `[[radiod]]` (one or more)
 

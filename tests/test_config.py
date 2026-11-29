@@ -438,3 +438,54 @@ class UnitEnvironmentTests(unittest.TestCase):
     def test_nothing_anywhere(self):
         from meteor_scatter.config import resolve_reporter_id
         self.assertEqual(resolve_reporter_id({}, instance="AC0G=B4"), (None, None))
+
+
+class VariantTests(unittest.TestCase):
+    """[instance] variant = "f32": its own spool, log and archive; I/Q capture."""
+
+    def _load(self, body):
+        import tempfile
+        from meteor_scatter.config import load_config
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "c.toml"
+            p.write_text(body)
+            return load_config(p)
+
+    BASE = ('[instance]\nreporter_id = "AC0G/ND"\n{v}\n'
+            '[paths]\nspool_dir = "/var/lib/meteor-scatter"\n'
+            'log_dir = "/var/log/meteor-scatter"\n'
+            '[[radiod]]\nstatus = "nd-status.local"\n'
+            '[radiod.msk144]\nfreqs_hz = [28145000]\nencoding = "s16be"\n')
+
+    def test_f32_moves_paths_and_captures_iq(self):
+        from meteor_scatter.config import get_msqp
+        cfg = self._load(self.BASE.format(v='variant = "F32"'))
+        self.assertEqual(cfg["paths"]["spool_dir"], "/var/lib/meteor-scatter/f32")
+        self.assertEqual(cfg["paths"]["log_dir"], "/var/log/meteor-scatter/f32")
+        msqp = get_msqp(cfg)
+        self.assertEqual(msqp["archive_dir"], "/var/lib/meteor-scatter/archive-f32")
+        self.assertEqual(msqp["archive_max_gb"], 20.0)
+        self.assertEqual(msqp["archive_dtype"], "complex64")
+        self.assertEqual(get_mode_params(cfg["radiod"][0], "msk144")["capture"], "iq")
+
+    def test_hand_made_f32_paths_stay(self):
+        # ND's and B2's F32 configs (11-29) predate variants and name f32 paths.
+        body = self.BASE.format(v='variant = "f32"').replace(
+            '"/var/lib/meteor-scatter"', '"/var/lib/meteor-scatter/f32"') + (
+            '[msqp]\narchive_dir = "/var/lib/meteor-scatter/archive-f32"\n'
+            'archive_max_gb = 30\n')
+        cfg = self._load(body)
+        self.assertEqual(cfg["paths"]["spool_dir"], "/var/lib/meteor-scatter/f32")
+        self.assertEqual(cfg["msqp"]["archive_dir"], "/var/lib/meteor-scatter/archive-f32")
+        self.assertEqual(cfg["msqp"]["archive_max_gb"], 30)
+
+    def test_no_variant_changes_nothing(self):
+        cfg = self._load(self.BASE.format(v=""))
+        self.assertEqual(cfg["paths"]["spool_dir"], "/var/lib/meteor-scatter")
+        self.assertNotIn("capture", cfg["radiod"][0]["msk144"])
+        self.assertNotIn("msqp", cfg)
+
+    def test_unknown_variant_refused(self):
+        with self.assertRaises(ValueError) as cm:
+            self._load(self.BASE.format(v='variant = "f64"'))
+        self.assertIn("instance.variant", str(cm.exception))
