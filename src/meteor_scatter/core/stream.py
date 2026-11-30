@@ -55,6 +55,24 @@ logger = logging.getLogger(__name__)
 RING_SECONDS = 60.0
 
 
+def _stream_break(quality) -> Optional[str]:
+    """Why this delivery breaks the stream's line, or None when it continues
+    it.  ka9q-python 3.31 marks the first delivery of a new epoch
+    (``epoch_start``, ``epoch_reason``); the first epoch of a stream
+    (``start``) is no break.  ka9q-python 3.30 has no epochs: there the
+    break shows as a STREAM_INTERRUPTION gap, and the delivery carrying it
+    starts at the first packet after the break."""
+    if getattr(quality, "epoch_start", False):
+        reason = getattr(quality, "epoch_reason", "") or ""
+        if reason and reason != "start":
+            return reason
+    for gap in getattr(quality, "batch_gaps", None) or ():
+        source = getattr(gap, "source", None)
+        if getattr(source, "value", source) == "stream_interruption":
+            return "stream_interruption"
+    return None
+
+
 class ChannelSink:
     """Ring + SlotWorker for one channel, fed by MultiStream callbacks."""
 
@@ -130,6 +148,9 @@ class ChannelSink:
         )
 
         self._total_delivered: int = 0
+        # Deliveries that broke the stream's line (a new epoch, or a
+        # STREAM_INTERRUPTION gap on ka9q-python 3.30); each re-anchors.
+        self.stream_breaks: int = 0
         # ChannelInfo carrying gps_time / rtp_timesnap / chain_delay — used to
         # map RTP→UTC ONCE at anchor time (and again only at a genuine stream
         # restart, via on_stream_restored).  We do NOT re-read it per batch to
@@ -209,6 +230,7 @@ class ChannelSink:
             # a radiod restart leaves behind, since the SSRC it was
             # reading no longer exists.
             "delivered": self._total_delivered,
+            "stream_breaks": self.stream_breaks,
             "decodes_ok": sw.decodes_ok,
             "decodes_fail": sw.decodes_fail,
             "slots_empty": sw.slots_empty,
@@ -279,6 +301,19 @@ class ChannelSink:
             basis = "last_packet_minus_n"
         # Just past the newest delivered sample, in either basis.
         last_rtp = (batch_first_rtp + n) & 0xFFFFFFFF
+
+        # A delivery that does not continue the last one: SlotClock would
+        # keep the old line's high-water, and a backward jump would harvest
+        # nothing until the new line passed it (client audit 2026-11-29,
+        # 2.4 item 4).  Re-anchor on this delivery.
+        why = _stream_break(quality)
+        if why is not None and self._anchor_rtp is not None:
+            self.stream_breaks += 1
+            logger.warning(
+                "%s %d Hz: stream broke (%s); re-anchoring on this batch",
+                self._mode.upper(), self._frequency_hz, why,
+            )
+            self._reset_timing()
 
         try:
             with self._clock_lock:
