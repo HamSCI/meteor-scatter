@@ -76,6 +76,8 @@ runs on without an archive.  `validate` warns about it, and `config apply` refus
 | `contact_email` | `""` | Contact address for the record. `msqp package` refuses while empty. |
 | `antenna` | `""` | Antenna description for the record. `msqp package` refuses while empty. |
 | `comments` | `""` | Optional free text added to the record's description. |
+| `exclude_calls` | `[]` | Callsigns `msqp package` leaves out, such as a neighbour heard by ground wave. A recording whose decodes all name one of them stays out of the package; any other recording stays whole, and only those calls' decodes leave `ALL.TXT` and `classification.csv`. A recording with no decodes stays. A decode names a call when a whole word of its message matches, case aside: `KE0OP/P` matches KE0OP, `KE0OPX` does not. A list of callsigns. |
+| `exclude_reason` | `""` | Optional reason for `exclude_calls`, added to the description's sentence that names them. |
 | `zenodo_url` | `https://zenodo.org` | Zenodo server. Use `https://sandbox.zenodo.org` with a sandbox token to practise. |
 | `zenodo_community` | `1479b1c5-2a33-4f9e-9f09-fffcc9f4fe0b` | The MSQP community's Zenodo identifier (zenodo.org/communities/hamsci). A sandbox practice run needs a sandbox community's id here instead. `msqp draft` refuses while empty. |
 | `zenodo_token_path` | `/etc/meteor-scatter/zenodo-token` | File holding the Zenodo token. It must be a regular file, mode 0600, with no symlink in the way. |

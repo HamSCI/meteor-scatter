@@ -108,6 +108,19 @@ class PackageResult:
     clipped: list = field(default_factory=list)      # (rel, count): this channel's WAV clipped
     adc_rail: list = field(default_factory=list)     # (rel, count, fraction): the RX888's ADC
     skipped: list = field(default_factory=list)
+    excluded: list = field(default_factory=list)     # recordings holding only exclude_calls
+    excluded_decodes: int = 0                        # their decodes dropped from kept recordings
+
+
+def involves(message, calls) -> bool:
+    """True when a decode's message names one of ``calls`` (upper case) as a whole token,
+    sender or not: "CQ KE0OP EN16", "W0ABC KE0OP EN16", "KE0OP W0ABC -05", "<KE0OP> W0ABC".
+    A portable form counts (KE0OP/P, W9/KE0OP); a longer call does not (KE0OPX)."""
+    for tok in str(message).upper().split():
+        tok = tok.strip("<>")
+        if tok in calls or any(part in calls for part in tok.split("/")):
+            return True
+    return False
 
 
 def adc_rail_event(side: dict):
@@ -356,6 +369,8 @@ def _packaged_f16_sidecar(raw: bytes) -> bytes:
 
 def _package(archive, arch_fd, recs, cfg, callsign, grid, first, last, out_root, version):
     valid, lines, per, clipped, adc_rail, bands, skipped = [], [], {}, [], [], [], []
+    excl = frozenset(cfg.get("exclude_calls") or ())
+    excluded, dropped = [], 0
     has_iq = False
     decodes = []
     for band, wav, side_path in recs:
@@ -367,6 +382,16 @@ def _package(archive, arch_fd, recs, cfg, callsign, grid, first, last, out_root,
         except ValueError as e:
             skipped.append(f"{rel}: {e}")
             continue
+        if excl and side["decodes"]:
+            # A recording that holds only excluded calls goes; any other keeps its WAV and
+            # sidecar whole and loses only those calls' lines from ALL.TXT and the CSV.
+            keep = [not involves(d.get("message", ""), excl) for d in side["decodes"]]
+            if not any(keep):
+                excluded.append(str(rel))
+                continue
+            dropped += keep.count(False)
+            side_lines = [ln for ln, k in zip(side_lines, keep) if k]
+            side = dict(side, decodes=[d for d, k in zip(side["decodes"], keep) if k])
         valid.append((raw, ident, rel))
         if side.get("capture", "usb") == "iq":
             has_iq = True
@@ -384,7 +409,9 @@ def _package(archive, arch_fd, recs, cfg, callsign, grid, first, last, out_root,
             bands.append(band)
     if not valid:
         raise PackageRefused("no usable recordings between " f"{first} and {last}; skipped: "
-                             + "; ".join(skipped))
+                             + "; ".join(skipped)
+                             + (f"; excluded {len(excluded)} holding only "
+                                f"{', '.join(sorted(excl))}" if excluded else ""))
     classified = R.to_csv(R.classify(decodes, grid))
     title_text = P.title(callsign, grid, first, last)
     name = title_text.replace("/", "-")
@@ -463,7 +490,8 @@ def _package(archive, arch_fd, recs, cfg, callsign, grid, first, last, out_root,
     finally:
         os.close(pkg_fd)
     return PackageResult(dir=out, zip_path=zip_path, files=len(valid), per_band_day=per,
-                         clipped=clipped, adc_rail=adc_rail, skipped=skipped)
+                         clipped=clipped, adc_rail=adc_rail, skipped=skipped,
+                         excluded=excluded, excluded_decodes=dropped)
 
 
 def _parse_day(text, flag):
@@ -563,6 +591,12 @@ def cmd_package(args) -> int:
     print(f"{r.files} recordings; {r.zip_path.stat().st_size / 1e6:.1f} MB zip")
     for note in r.skipped:
         print(f"skipped: {note}")
+    if cfg.get("exclude_calls"):
+        names = ", ".join(cfg["exclude_calls"])
+        for rel in r.excluded:
+            print(f"excluded (holds only {names}): {rel}")
+        print(f"excluded {len(r.excluded)} recordings that hold only {names}; dropped "
+              f"{r.excluded_decodes} of their decodes from the recordings kept")
     for rel, n in r.clipped:
         print(f"clipped: {rel}: {n} samples of this channel's WAV clipped at full scale")
     if r.adc_rail:

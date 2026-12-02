@@ -256,6 +256,19 @@ class MsqpConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             get_msqp({"msqp": {"archive_max_days": -1}})
 
+    def test_exclude_calls_default_empty_and_normalised(self):
+        self.assertEqual(get_msqp({})["exclude_calls"], [])
+        self.assertEqual(get_msqp({})["exclude_reason"], "")
+        m = get_msqp({"msqp": {"exclude_calls": [" ke0op", "KE0OP", "W9/KE0OP"]}})
+        self.assertEqual(m["exclude_calls"], ["KE0OP", "W9/KE0OP"])
+
+    def test_exclude_calls_rejects_what_is_not_a_list_of_callsigns(self):
+        for bad in ("KE0OP", ["KE0 OP"], [""], [5], ["EXCLUDE"], ["12345"], ["KE0OP;"]):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                get_msqp({"msqp": {"exclude_calls": bad}})
+        with self.assertRaises(ValueError):
+            get_msqp({"msqp": {"exclude_reason": ["ground wave"]}})
+
     def test_scale_lookup_by_frequency(self):
         blk = {"msk144": {"freqs_hz": [28145000, 50260000],
                           "scale_db": {"28145000": 31.5},

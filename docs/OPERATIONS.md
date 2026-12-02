@@ -387,6 +387,12 @@ When the warning appears, read the front-end gain figure in it.
 - `contact_email`: an address the MSQP organizers can reach
 - `antenna`: a short description of the antenna
 - `comments`: optional text for the description
+- `exclude_calls` and `exclude_reason`: optional callsigns to leave out, and why.  A local
+  station heard by ground wave fills recordings that hold no meteor scatter.  With
+  `exclude_calls = ["KE0OP"]`, `package` leaves out each recording whose decodes all name KE0OP
+  and drops KE0OP's lines from `ALL.TXT` and `classification.csv` in the rest.  It keeps every
+  WAV and sidecar it packages whole, names each recording it left out, and prints the count.
+  The description says what it left out and why.
 
 `[station] grid_square` must hold a grid too.  `package` refuses while any of the four required
 values is missing, and names it.

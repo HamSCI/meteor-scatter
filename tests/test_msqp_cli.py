@@ -655,6 +655,141 @@ class AdcRailTests(unittest.TestCase):
         self.assertNotIn("one to two seconds", text)
 
 
+from meteor_scatter import msqp_package as P
+
+
+def _decodes(*messages):
+    return [{"snr": -5, "dt": 0.4, "audio_freq_hz": 1500, "message": m} for m in messages]
+
+
+class ExcludeCallsTests(unittest.TestCase):
+    """[msqp] exclude_calls: a recording that holds only those calls leaves the package; any
+    other keeps its WAV and sidecar whole and loses only their lines from ALL.TXT and the CSV."""
+    T = 1797206370.0                                    # 12-13 23:59:30
+    SLOTS = (("261213_235930", _decodes("CQ KE0OP EN16", "KE0OP W0ABC -05")),       # only KE0OP
+             ("261214_000000", _decodes("CQ KE0OP EN16", "W0ABC K0XYZ EN34")),      # mixed
+             ("261214_000030", []),                                                  # no decode
+             ("261214_000100", _decodes("CQ KE0OPX EN16")),                          # longer call
+             ("261214_000130", _decodes("w0abc ke0op/p R-05", "<KE0OP> W0ABC RRR")))  # portable
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.a = Archive(self.root / "archive", 90, 2)
+        for i, (_stem, decodes) in enumerate(self.SLOTS):
+            t = self.T + 30 * i
+            w = self.root / "w.wav"; w.write_bytes(bytes([i]) * 64)
+            self.a.keep(w, 50260000, t, {
+                "slot_start_utc": datetime.fromtimestamp(t, timezone.utc).isoformat(),
+                "dial_freq_hz": 50260000, "clipped_samples": 0,
+                "frontend": {"overloaded": False}, "decodes": decodes})
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _cfg(self, **msqp):
+        from meteor_scatter.config import get_msqp
+        return get_msqp({"msqp": dict(CFG, **msqp)})
+
+    def _build(self, cfg, out="msqp"):
+        return build_package(self.a, cfg, "AC0G", "EN16", date(2026, 12, 13),
+                             date(2026, 12, 14), self.root / out, "v1")
+
+    def test_recording_holding_only_an_excluded_call_is_left_out(self):
+        r = self._build(self._cfg(exclude_calls=["KE0OP"]))
+        self.assertEqual(r.excluded, ["6m/20261213/261213_235930.wav",
+                                      "6m/20261214/261214_000130.wav"])
+        self.assertEqual(r.files, 3)
+        self.assertEqual(r.skipped, [])                  # excluded is not an error
+        with zipfile.ZipFile(r.zip_path) as z:
+            names = z.namelist()
+        self.assertNotIn("6m/20261213/261213_235930.wav", names)
+        self.assertNotIn("6m/20261214/261214_000130.json", names)
+        self.assertEqual(r.per_band_day, {"6m": {"20261214": 3}})
+
+    def test_mixed_recording_stays_whole_but_loses_the_excluded_lines(self):
+        r = self._build(self._cfg(exclude_calls=["KE0OP"]))
+        self.assertEqual(r.excluded_decodes, 1)
+        all_txt = (r.dir / "ALL.TXT").read_text().splitlines()
+        self.assertEqual([ln.split(None, 7)[-1] for ln in all_txt],
+                         ["W0ABC K0XYZ EN34", "CQ KE0OPX EN16"])
+        with zipfile.ZipFile(r.zip_path) as z:
+            csv_text = z.read("classification.csv").decode()
+            self.assertNotIn("CQ KE0OP EN16", csv_text)
+            self.assertIn("W0ABC K0XYZ EN34", csv_text)
+            self.assertIn("CQ KE0OPX EN16", csv_text)
+            self.assertEqual(z.read("6m/20261214/261214_000000.wav"), bytes([1]) * 64)
+            side = json.loads(z.read("6m/20261214/261214_000000.json"))
+        self.assertEqual([d["message"] for d in side["decodes"]],
+                         ["CQ KE0OP EN16", "W0ABC K0XYZ EN34"])
+
+    def test_recording_without_decodes_is_unaffected(self):
+        r = self._build(self._cfg(exclude_calls=["KE0OP"]))
+        with zipfile.ZipFile(r.zip_path) as z:
+            self.assertIn("6m/20261214/261214_000030.wav", z.namelist())
+        self.assertNotIn("6m/20261214/261214_000030.wav", r.excluded)
+
+    def test_token_match(self):
+        from meteor_scatter.msqp_cli import involves
+        calls = frozenset({"KE0OP"})
+        for msg in ("CQ KE0OP EN16", "W0ABC KE0OP EN16", "KE0OP W0ABC -05", "cq ke0op en16",
+                    "KE0OP/P W0ABC", "W9/KE0OP W0ABC", "<KE0OP> W0ABC RRR"):
+            self.assertTrue(involves(msg, calls), msg)
+        for msg in ("CQ KE0OPX EN16", "CQ XKE0OP EN16", "W0ABC K0XYZ EN34", ""):
+            self.assertFalse(involves(msg, calls), msg)
+
+    def test_empty_list_builds_todays_package_byte_for_byte(self):
+        a = self._build(dict(CFG), "plain")              # no exclude keys at all
+        b = self._build(self._cfg(), "empty")            # get_msqp's defaults: []
+        self.assertEqual(b.excluded, [])
+        self.assertEqual(b.files, 5)
+        for name in ("ALL.TXT", "README.txt", "description.md", "metadata.json",
+                     f"{a.dir.name}.zip"):
+            self.assertEqual((a.dir / name).read_bytes(), (b.dir / name).read_bytes(), name)
+        # the description 84c529e pinned, with every [msqp] default in the cfg
+        import hashlib
+        f = P.description_fields(self._cfg(operator="Michael Hauan AC0G", antenna="dipole"),
+                                 "AC0G/B4", "EM38ww", ["6m"], "v1")
+        self.assertEqual(hashlib.sha256(P.description_text(f).encode()).hexdigest(),
+                         "e16ebf6fc58d5092e2d924fef389d904cec62982af68614b400afe0ad5280d38")
+
+    def test_description_states_the_exclusion_and_its_reason(self):
+        r = self._build(self._cfg(exclude_calls=["KE0OP"], exclude_reason=(
+            "KE0OP reaches this station by ground wave, not by meteor scatter.")))
+        text = (r.dir / "description.md").read_text()
+        self.assertIn("Recordings that hold only KE0OP are left out, and ALL.TXT and "
+                      "classification.csv omit its decodes: KE0OP reaches this station by "
+                      "ground wave, not by meteor scatter.  ", text)
+        self.assertEqual(P.exclusion_sentence(["KE0OP", "W0ABC"]),
+                         "Recordings that hold only KE0OP and W0ABC are left out, and ALL.TXT "
+                         "and classification.csv omit their decodes.")
+
+    def test_command_prints_the_excluded_count(self):
+        cfg = self._cfg(exclude_calls=["KE0OP"])
+        r = self._build(cfg)
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch("meteor_scatter.msqp_cli.build_package",
+                                              return_value=r), \
+                mock.patch("meteor_scatter.msqp_cli._resolve_instance",
+                           return_value=(None, cfg, None, "AC0G", "EN16")):
+            rc = cmd_package(argparse.Namespace(instance=None, config=None,
+                                                date_from="2026-12-13", date_to="2026-12-14",
+                                                out=str(self.root / "msqp")))
+        self.assertEqual(rc, 0)
+        text = out.getvalue()
+        self.assertIn("excluded (holds only KE0OP): 6m/20261213/261213_235930.wav", text)
+        self.assertIn("excluded 2 recordings that hold only KE0OP; dropped 1 of their decodes",
+                      text)
+
+    def test_all_excluded_refuses_and_says_so(self):
+        for i in (1, 2, 3):                              # leave only KE0OP-only recordings
+            stem = self.SLOTS[i][0]
+            for p in (self.root / "archive" / "6m" / "20261214").glob(stem + ".*"):
+                p.unlink()
+        with self.assertRaisesRegex(PackageRefused, "excluded 2 holding only KE0OP"):
+            self._build(self._cfg(exclude_calls=["KE0OP"]))
+
+
 class CmdPackageTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

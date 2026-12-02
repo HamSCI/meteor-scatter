@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import warnings
 from pathlib import Path
 from typing import Any, Optional
@@ -116,6 +117,10 @@ MSQP_DEFAULTS: dict[str, Any] = {
     "contact_email": "",
     "antenna": "",
     "comments": "",
+    # Callsigns `msqp package` leaves out: a recording that holds only these goes, and their
+    # decodes leave ALL.TXT and classification.csv.  exclude_reason says why, in the description.
+    "exclude_calls": [],
+    "exclude_reason": "",
     "zenodo_url": "https://zenodo.org",
     "zenodo_community": ZENODO_COMMUNITY_ID,
     "zenodo_token_path": "/etc/meteor-scatter/zenodo-token",
@@ -202,6 +207,10 @@ def resolve_reporter_id(config: dict, instance: Optional[str] = None,
     return (val, src) if val else (None, None)
 
 
+# A callsign as exclude_calls takes it: letters, digits and "/", holding a letter and a digit.
+CALLSIGN_RE = re.compile(r"(?=[A-Z0-9/]*[A-Z])(?=[A-Z0-9/]*[0-9])[A-Z0-9/]{3,}")
+
+
 def get_msqp(config: dict) -> dict:
     """Return the [msqp] block merged over MSQP_DEFAULTS, validated."""
     raw = dict(MSQP_DEFAULTS)
@@ -212,10 +221,16 @@ def get_msqp(config: dict) -> dict:
     if isinstance(gb, bool) or not isinstance(gb, (int, float)) or gb <= 0:
         raise ValueError(f"msqp.archive_max_gb must be a positive number; got {gb!r}")
     raw["archive_max_gb"] = float(gb)
-    for key in ("operator", "contact_email", "antenna", "comments",
+    for key in ("operator", "contact_email", "antenna", "comments", "exclude_reason",
                 "zenodo_url", "zenodo_community"):
         if not isinstance(raw[key], str):
             raise ValueError(f"msqp.{key} must be a string; got {raw[key]!r}")
+    calls = raw["exclude_calls"]
+    if not isinstance(calls, list) or not all(isinstance(c, str) and CALLSIGN_RE.fullmatch(
+            c.strip().upper()) for c in calls):
+        raise ValueError(f'msqp.exclude_calls must be a list of callsigns, like ["KE0OP"]; '
+                         f"got {calls!r}")
+    raw["exclude_calls"] = list(dict.fromkeys(c.strip().upper() for c in calls))
     if raw["archive_dtype"] not in ("complex64", "f16"):
         raise ValueError(f'msqp.archive_dtype must be "complex64" or "f16"; '
                          f'got {raw["archive_dtype"]!r}')

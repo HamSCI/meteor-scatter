@@ -76,4 +76,6 @@ freqs_hz      = [
 #contact_email     = ""
 #antenna           = ""
 #comments          = ""
+#exclude_calls     = []   # e.g. ["KE0OP"]: a local station heard by ground wave, not meteors
+#exclude_reason    = ""   # one clause for the description: why those calls are left out
 #zenodo_token_path = "/etc/meteor-scatter/zenodo-token"

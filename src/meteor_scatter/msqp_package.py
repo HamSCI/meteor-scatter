@@ -45,6 +45,16 @@ IQ_DESCRIPTION = ("  Some recordings are two-channel IEEE float I/Q (I then Q, 1
                   "from the I/Q (numpy, or `meteor-scatter msqp wav`).")
 
 
+def exclusion_sentence(calls: list, reason: str = "") -> str:
+    """One sentence for the description: which calls `msqp package` left out, and why."""
+    names = calls[0] if len(calls) == 1 else f"{', '.join(calls[:-1])} and {calls[-1]}"
+    their = "its" if len(calls) == 1 else "their"
+    text = (f"Recordings that hold only {names} are left out, and ALL.TXT and "
+            f"classification.csv omit {their} decodes")
+    reason = reason.strip().rstrip(".")
+    return f"{text}: {reason}." if reason else f"{text}."
+
+
 def description_fields(cfg: dict, callsign: str, grid: str, bands: list, version: str,
                        has_iq: bool = False):
     comment = ("Receive-only monitor.  Channel AGC off; each WAV carries one fixed gain, recorded "
@@ -54,6 +64,9 @@ def description_fields(cfg: dict, callsign: str, grid: str, bands: list, version
                f"Software: meteor-scatter {version}.")
     if has_iq:
         comment += IQ_DESCRIPTION
+    if cfg.get("exclude_calls"):
+        excluded = exclusion_sentence(cfg["exclude_calls"], cfg.get("exclude_reason", ""))
+        comment = f"{excluded}  {comment}"
     if cfg.get("comments"):
         comment = f"{cfg['comments']}  {comment}"
     values = [callsign, cfg["operator"], cfg["contact_email"], grid6(grid), "Receive Only",
