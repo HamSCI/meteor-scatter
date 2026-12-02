@@ -105,8 +105,25 @@ class PackageResult:
     zip_path: Path
     files: int
     per_band_day: dict = field(default_factory=dict)
-    flagged: list = field(default_factory=list)
+    clipped: list = field(default_factory=list)      # (rel, count): this channel's WAV clipped
+    adc_rail: list = field(default_factory=list)     # (rel, count, fraction): the RX888's ADC
     skipped: list = field(default_factory=list)
+
+
+def adc_rail_event(side: dict):
+    """(count, fraction) when the sidecar records the RX888's ADC at its rail during the slot,
+    else None.  The ADC digitizes the whole input band for every channel at once, so this marks
+    a front-end event, not this channel's signal.  fraction is None in a sidecar written before
+    ad_over_fraction existed, or without the ADC rate; count is None in one that holds only
+    overloaded."""
+    fe = side.get("frontend")
+    if not isinstance(fe, dict):
+        return None
+    num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    delta, frac = num(fe.get("ad_over_delta")), num(fe.get("ad_over_fraction"))
+    if delta is not None:
+        return (int(delta), frac) if delta > 0 else None
+    return (None, None) if fe.get("overloaded") is True else None
 
 
 SIDECAR_KEYS = ("slot_start_utc", "dial_freq_hz", "decodes")
@@ -338,7 +355,7 @@ def _packaged_f16_sidecar(raw: bytes) -> bytes:
 
 
 def _package(archive, arch_fd, recs, cfg, callsign, grid, first, last, out_root, version):
-    valid, lines, per, flagged, bands, skipped = [], [], {}, [], [], []
+    valid, lines, per, clipped, adc_rail, bands, skipped = [], [], {}, [], [], [], []
     has_iq = False
     decodes = []
     for band, wav, side_path in recs:
@@ -358,8 +375,11 @@ def _package(archive, arch_fd, recs, cfg, callsign, grid, first, last, out_root,
         day = rel.parts[1]
         per.setdefault(band, {}).setdefault(day, 0)
         per[band][day] += 1
-        if side.get("clipped_samples") or (side.get("frontend") or {}).get("overloaded"):
-            flagged.append(str(rel))
+        if side.get("clipped_samples"):
+            clipped.append((str(rel), side["clipped_samples"]))
+        rail = adc_rail_event(side)
+        if rail is not None:
+            adc_rail.append((str(rel),) + rail)
         if band not in bands:
             bands.append(band)
     if not valid:
@@ -443,7 +463,7 @@ def _package(archive, arch_fd, recs, cfg, callsign, grid, first, last, out_root,
     finally:
         os.close(pkg_fd)
     return PackageResult(dir=out, zip_path=zip_path, files=len(valid), per_band_day=per,
-                         flagged=flagged, skipped=skipped)
+                         clipped=clipped, adc_rail=adc_rail, skipped=skipped)
 
 
 def _parse_day(text, flag):
@@ -543,8 +563,16 @@ def cmd_package(args) -> int:
     print(f"{r.files} recordings; {r.zip_path.stat().st_size / 1e6:.1f} MB zip")
     for note in r.skipped:
         print(f"skipped: {note}")
-    for rel in r.flagged:
-        print(f"flagged (clipped or overloaded): {rel}")
+    for rel, n in r.clipped:
+        print(f"clipped: {rel}: {n} samples of this channel's WAV clipped at full scale")
+    if r.adc_rail:
+        print(f"{len(r.adc_rail)} recordings saw the RX888's ADC hit its rail.  That front-end "
+              "event reaches every channel at once; on its own it says nothing about this "
+              "channel's signal:")
+    for rel, n, frac in r.adc_rail:
+        times = "an unrecorded number of" if n is None else str(n)
+        share = "" if frac is None else f" ({frac:.1e} of its samples)"
+        print(f"ADC rail: {rel}: {times} times{share}")
     print(f"package: {r.dir}")
     return 0
 

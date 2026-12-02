@@ -436,8 +436,12 @@ the files the unit loads, `/etc/sigmond/coordination.env` and then
 `/etc/meteor-scatter/env/<instance>.env`.  It refuses when `--instance` names a different
 reporter id than those files give.
 
-The command prints the recordings per band per day, the count, the zip's size, and the
-recordings that clipped or overloaded.  It writes only to local disk.  It runs as root and
+The command prints the recordings per band per day, the count and the zip's size.  It names
+each recording whose own WAV clipped, with the count of clipped samples.  Apart from those, it
+names each recording during which the RX888's A/D converter hit its rail, with the count (and
+the share of the converter's samples, where the sidecar records it).  That converter serves
+every channel at once, so a rail event on its own says nothing about one channel's signal; the
+package reports it and keeps the recording.  It writes only to local disk.  It runs as root and
 refuses an output root that root does not own, or that group or other can write to.  The
 installer does not create `/var/lib/meteor-scatter/msqp`, so that the daemon account never owns
 it; `package` creates it, mode 0755, on first run.  `--out <dir>` replaces it.

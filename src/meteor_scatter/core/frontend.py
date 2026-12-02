@@ -46,6 +46,7 @@ class FrontendReading:
     rf_agc: Optional[bool]
     if_power: Optional[float]
     ad_over: Optional[int]
+    input_samprate: Optional[float] = None    # the ADC's rate (radiod INPUT_SAMPRATE), Hz
 
     def _state(self):
         return (self.rf_gain, self.rf_atten, self.rf_agc)
@@ -102,9 +103,19 @@ class FrontendLog:
         gap_sec old, else the first one inside the slot when it arrives within gap_sec of t0, else
         None.  end holds the last reading at or before t1 when it is at most gap_sec old, else
         None.  Neither ever carries an older reading forward (spec §4).  The log keeps one
-        unchanged reading per second, so end.t can lag the last packet by up to 1 s.  A falling ad_over counter means radiod restarted:
-        ad_over_delta and overloaded are then None and ad_over_reset is True (always a bool).
-        Dedup can also widen a step's sample_window by up to 1 s.
+        unchanged reading per second, so end.t can lag the last packet by up to 1 s.
+
+        ad_over_delta counts the RX888 ADC samples at the rail between the first and last
+        readings that bound the slot: the start reading when it holds (at most gap_sec before
+        t0), else the first one inside, through the last one inside.  So the count can reach
+        back up to gap_sec before t0, never further.  ad_over_fraction divides it by the ADC
+        samples taken between those two readings (input_samprate x their spacing); it is None
+        when either reading lacks the ADC rate.  overloaded, kept for old readers, means only
+        ad_over_delta > 0: any ADC sample at the rail anywhere in the band, a front-end event
+        shared by every channel, not a fault in this one.  A falling ad_over counter means
+        radiod restarted: ad_over_delta, ad_over_fraction and overloaded are then None and
+        ad_over_reset is True (always a bool).  Dedup can also widen a step's sample_window
+        by up to 1 s.
         """
         with self._lock:
             rs = list(self._readings)
@@ -117,7 +128,7 @@ class FrontendLog:
         if not span or (i0 < 0 and (i1 == 0)):
             return {"basis": BASIS, "frontend_status": "missing", "start": None, "end": None,
                     "steps": [], "missing_sample_windows": [[0, n]],
-                    "ad_over_delta": None, "overloaded": None,
+                    "ad_over_delta": None, "ad_over_fraction": None, "overloaded": None,
                     "ad_over_reset": False}
         before = rs[i0] if i0 >= 0 else None
         inside = [x for x in span if t0 < x.t <= t1]
@@ -132,17 +143,25 @@ class FrontendLog:
         for a, b in zip(edges, edges[1:]):
             if b - a > self._gap:
                 missing.append([to_s(a), to_s(b)])
+        fresh = before if before is not None and t0 - before.t <= self._gap else None
         if before is not None:
-            start = before if t0 - before.t <= self._gap else None
+            start = fresh
         else:
             start = inside[0] if inside and inside[0].t - t0 <= self._gap else None
         last = inside[-1] if inside else before
         end = last if last is not None and t1 - last.t <= self._gap else None
-        overs = [x.ad_over for x in ([before] if before else []) + inside if x.ad_over is not None]
-        delta = (overs[-1] - overs[0]) if len(overs) >= 2 else None
+        # A stale `before` would count a previous slot's clips: only a fresh one opens the count.
+        overs = [x for x in ([fresh] if fresh else []) + inside if x.ad_over is not None]
+        delta = (overs[-1].ad_over - overs[0].ad_over) if len(overs) >= 2 else None
         reset = delta is not None and delta < 0     # counter fell: radiod restarted
         if reset:
             delta = None                            # overload unknown, never False
+        fraction = None
+        if delta is not None:
+            a, b = overs[0], overs[-1]
+            rate = b.input_samprate if b.input_samprate == a.input_samprate else None
+            if rate and rate > 0 and b.t > a.t:
+                fraction = delta / (rate * (b.t - a.t))
         if not missing:
             status = "ok"
         elif missing == [[0, n]]:
@@ -152,7 +171,8 @@ class FrontendLog:
         return {"basis": BASIS, "frontend_status": status,
                 "start": asdict(start) if start else None, "end": asdict(end) if end else None,
                 "steps": steps, "missing_sample_windows": missing,
-                "ad_over_delta": delta, "overloaded": (delta > 0) if delta is not None else None,
+                "ad_over_delta": delta, "ad_over_fraction": fraction,
+                "overloaded": (delta > 0) if delta is not None else None,
                 "ad_over_reset": reset}
 
 
@@ -265,4 +285,6 @@ class FrontendListener:
         self._log.add(FrontendReading(t=now, rf_gain=rf_gain, rf_atten=_finite(fe.rf_atten),
                                       rf_agc=None if fe.rf_agc is None else bool(fe.rf_agc),
                                       if_power=_finite(fe.if_power),
-                                      ad_over=ad_over))
+                                      ad_over=ad_over,
+                                      input_samprate=_finite(getattr(fe, "input_samprate",
+                                                                     None))))

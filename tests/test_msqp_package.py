@@ -53,8 +53,9 @@ class ReadmeIqTests(unittest.TestCase):
         h = lambda t: hashlib.sha256(t.encode()).hexdigest()
         cfg = dict(self.CFG, operator="Michael Hauan AC0G", antenna="dipole")
         f = P.description_fields(cfg, "AC0G/B4", "EM38ww", ["6m"], "v1")
+        # README.txt: as msqp-fixes rewrote its front-end paragraph; the description is 84c529e's
         self.assertEqual(h(P.readme_text("v1")),
-                         "d58b350d05d18f29e7202e96ad9e697aeb94b93edc28b4a85a62d4226046a472")
+                         "23afe151e494ae5cccd5d6522f1300883ebb4b8d64bc090f2cca43b07e549889")
         self.assertEqual(h(P.description_text(f)),
                          "e16ebf6fc58d5092e2d924fef389d904cec62982af68614b400afe0ad5280d38")
         self.assertEqual(h(P.description_html(f)),

@@ -141,10 +141,26 @@ old gain at the new scale; and the receiver's own noise may shift slightly.
 frontend.steps in the sidecar lists each step inside a recording: the gain
 before and after (from_db, to_db), and sample_window, the samples within which
 it happened.  radiod reports the gain in status packets, so a step can be
-located only between two packets, about one to two seconds apart.
+located only between two packets.  The packets arrive irregularly, often
+several seconds apart, and sample_window spans whatever gap held the step.
 frontend.basis names the time basis: the host's receive time of those packets.
-frontend.missing_sample_windows marks stretches with no status, and
-frontend.overloaded marks an A/D overload during the recording.
+frontend.missing_sample_windows marks stretches of more than five seconds with
+no status.
+
+The RX888's A/D converter
+-------------------------
+frontend.ad_over_delta counts the raw A/D samples at the converter's rail
+(full scale) between the status packets that bound the recording.  The count
+can reach back up to five seconds before the recording starts, never further.
+frontend.ad_over_fraction divides it by the A/D samples taken over the same
+span: null when radiod reported no A/D rate, absent from older sidecars.  The
+converter digitizes the receiver's whole input band for every channel at once.
+A count therefore marks a front-end event shared by every channel; on its own
+it says nothing about this channel's signal.  frontend.overloaded, kept for
+older readers, says only that the count rose above zero.
+
+clipped_samples counts something else: samples of this channel's own WAV
+clipped at full scale when the station wrote it.
 """
 
 

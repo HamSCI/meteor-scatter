@@ -311,7 +311,8 @@ class PackageTests(unittest.TestCase):
         self.assertIn("Do not correct for a step a second time",
                       (r.dir / "README.txt").read_text())
         self.assertIn("title", json.loads((r.dir / "metadata.json").read_text())["metadata"])
-        self.assertEqual(r.flagged, ["6m/20261214/261214_000030.wav"])
+        self.assertEqual(r.clipped, [("6m/20261214/261214_000030.wav", 4)])
+        self.assertEqual(r.adc_rail, [])
 
     def test_range_by_start_day(self):
         r = build_package(self.a, CFG, "AC0G", "EM38ww", date(2026, 12, 13), date(2026, 12, 13),
@@ -584,6 +585,76 @@ status = "rx.local"
 """
 
 
+def _rail_sidecar(t, frontend, clip=0):
+    iso = datetime.fromtimestamp(t, timezone.utc).isoformat()
+    return {"slot_start_utc": iso, "dial_freq_hz": 50260000, "clipped_samples": clip,
+            "frontend": frontend,
+            "decodes": [{"snr": -2, "dt": 0.3, "audio_freq_hz": 1500, "message": "CQ X"}]}
+
+
+class AdcRailTests(unittest.TestCase):
+    """The RX888's ADC at its rail is a front-end event shared by every channel: the package
+    reports its count and keeps the recording, apart from the channel's own WAV clipping."""
+    OLD = {"overloaded": True, "ad_over_delta": 57}                  # before ad_over_fraction
+    NEW = {"overloaded": True, "ad_over_delta": 134, "ad_over_fraction": 6.9e-8}
+    BARE = {"overloaded": True}                                       # no count at all
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.a = Archive(self.root / "archive", 90, 2)
+        t = 1797206370.0
+        for i, (fe, clip) in enumerate(((self.OLD, 0), (self.NEW, 0), (self.BARE, 0),
+                                        ({"overloaded": False, "ad_over_delta": 0}, 3),
+                                        ({"overloaded": None, "ad_over_delta": None}, 0))):
+            w = self.root / "w.wav"; w.write_bytes(b"\0" * 64)
+            self.a.keep(w, 50260000, t + 30 * i, _rail_sidecar(t + 30 * i, dict(fe), clip))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _build(self):
+        return build_package(self.a, CFG, "AC0G", "EM38ww", date(2026, 12, 13),
+                             date(2026, 12, 14), self.root / "msqp", "v1")
+
+    def test_rail_events_and_wav_clipping_are_separate(self):
+        r = self._build()
+        self.assertEqual(r.files, 5)                     # reported, never gated
+        self.assertEqual(r.adc_rail, [("6m/20261213/261213_235930.wav", 57, None),
+                                      ("6m/20261214/261214_000000.wav", 134, 6.9e-8),
+                                      ("6m/20261214/261214_000030.wav", None, None)])
+        self.assertEqual(r.clipped, [("6m/20261214/261214_000100.wav", 3)])
+
+    def test_command_prints_counts_not_clipped_or_overloaded(self):
+        r = self._build()
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch("meteor_scatter.msqp_cli.build_package",
+                                              return_value=r), \
+                mock.patch("meteor_scatter.msqp_cli._resolve_instance",
+                           return_value=(None, CFG, None, "AC0G", "EM38ww")):
+            rc = cmd_package(argparse.Namespace(instance=None, config=None,
+                                                date_from="2026-12-13", date_to="2026-12-14",
+                                                out=str(self.root / "msqp")))
+        self.assertEqual(rc, 0)
+        text = out.getvalue()
+        self.assertIn("ADC rail: 6m/20261213/261213_235930.wav: 57 times\n", text)
+        self.assertIn("ADC rail: 6m/20261214/261214_000000.wav: 134 times (6.9e-08 of its "
+                      "samples)", text)
+        self.assertIn("ADC rail: 6m/20261214/261214_000030.wav: an unrecorded number of times",
+                      text)
+        self.assertIn("3 recordings saw the RX888's ADC hit its rail", text)
+        self.assertIn("says nothing about this channel's signal", text)
+        self.assertIn("clipped: 6m/20261214/261214_000100.wav: 3 samples", text)
+        self.assertNotIn("clipped: 6m/20261213/261213_235930.wav", text)
+        self.assertNotIn("overloaded", text)
+
+    def test_readme_explains_the_rail_count_and_drops_one_to_two_seconds(self):
+        text = (self._build().dir / "README.txt").read_text()
+        self.assertIn("frontend.ad_over_fraction", text)
+        self.assertIn("says nothing about this channel's signal", text)
+        self.assertNotIn("one to two seconds", text)
+
+
 class CmdPackageTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -678,8 +749,8 @@ class CmdPackageTests(unittest.TestCase):
         self.assertTrue(md["title"].startswith("AC0G/B4 EM38WW"))
         self.assertIn("6m 20261213: 1", out)
         self.assertIn("2 recordings", out)
-        self.assertIn("flagged", out)
-        self.assertIn("261214_000030.wav", out)
+        self.assertIn("clipped: 6m/20261214/261214_000030.wav: 4 samples", out)
+        self.assertNotIn("overloaded", out)
 
     def test_out_through_a_symlink_refused(self):
         real = self.root / "real-out"; real.mkdir()
@@ -1192,9 +1263,10 @@ class PackageIqTests(unittest.TestCase):
         _fill(usb, self.root)
         r = build_package(usb, cfg, "AC0G/B4", "EM38ww", date(2026, 12, 13), date(2026, 12, 14),
                           self.root / "msqp-usb", "v1")
-        # sha256 of what 84c529e wrote for this fixture
+        # sha256 of what 84c529e wrote for this fixture; README.txt as msqp-fixes rewrote its
+        # front-end paragraph (the A/D rail count, no "one to two seconds")
         self.assertEqual(h((r.dir / "README.txt").read_text()),
-                         "d58b350d05d18f29e7202e96ad9e697aeb94b93edc28b4a85a62d4226046a472")
+                         "23afe151e494ae5cccd5d6522f1300883ebb4b8d64bc090f2cca43b07e549889")
         self.assertEqual(h((r.dir / "description.md").read_text()),
                          "e16ebf6fc58d5092e2d924fef389d904cec62982af68614b400afe0ad5280d38")
         md = json.loads((r.dir / "metadata.json").read_text())["metadata"]["description"]

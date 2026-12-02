@@ -14,6 +14,12 @@ def r(t, gain=10.0, atten=0.0, over=0):
                            if_power=-23.5, ad_over=over)
 
 
+def _ra(t, over, rate):
+    """A reading that carries the ADC rate, as radiod's INPUT_SAMPRATE gives it."""
+    return FrontendReading(t=t, rf_gain=10.0, rf_atten=0.0, rf_agc=True, if_power=-23.5,
+                           ad_over=over, input_samprate=rate)
+
+
 class WindowTests(unittest.TestCase):
     def test_steady_gain_has_no_steps(self):
         log = FrontendLog()
@@ -114,6 +120,56 @@ class WindowTests(unittest.TestCase):
         log = FrontendLog()
         log.add(r(999.0, over=7)); log.add(r(1010.0, over=9))
         self.assertFalse(log.window(1000.0, 1015.0, SR)["ad_over_reset"])
+
+    def test_stale_before_does_not_open_the_ad_over_count(self):
+        # A clip 10 s before t0 belongs to the previous slot; the count opens at the first
+        # reading inside, and two inside readings with one value say no clip.
+        log = FrontendLog()
+        log.add(r(990.0, over=3)); log.add(r(1002.0, over=50)); log.add(r(1012.0, over=50))
+        w = log.window(1000.0, 1015.0, SR)
+        self.assertEqual(w["ad_over_delta"], 0)
+        self.assertFalse(w["overloaded"])
+
+    def test_stale_before_and_one_inside_reading_is_unknown(self):
+        log = FrontendLog()
+        log.add(r(990.0, over=3)); log.add(r(1002.0, over=50))
+        w = log.window(1000.0, 1015.0, SR)
+        self.assertIsNone(w["ad_over_delta"])
+        self.assertIsNone(w["overloaded"])
+
+    def test_fresh_before_opens_the_ad_over_count(self):
+        log = FrontendLog()
+        log.add(r(996.0, over=3)); log.add(r(1012.0, over=50))
+        self.assertEqual(log.window(1000.0, 1015.0, SR)["ad_over_delta"], 47)
+
+    def test_ad_over_fraction_is_clips_per_adc_sample(self):
+        # 129.6 Msps for 10 s between the bounding readings: 1.296e9 ADC samples.
+        log = FrontendLog()
+        log.add(_ra(999.0, over=100, rate=129.6e6))
+        log.add(_ra(1009.0, over=100 + 1296, rate=129.6e6))
+        w = log.window(1000.0, 1015.0, SR)
+        self.assertEqual(w["ad_over_delta"], 1296)
+        self.assertAlmostEqual(w["ad_over_fraction"], 1e-6)
+
+    def test_ad_over_fraction_is_none_without_the_adc_rate(self):
+        log = FrontendLog()
+        log.add(r(999.0, over=7)); log.add(r(1010.0, over=9))
+        w = log.window(1000.0, 1015.0, SR)
+        self.assertEqual(w["ad_over_delta"], 2)
+        self.assertIsNone(w["ad_over_fraction"])
+
+    def test_ad_over_fraction_is_none_when_the_count_is(self):
+        log = FrontendLog()
+        log.add(_ra(999.0, over=500, rate=129.6e6)); log.add(_ra(1010.0, over=3, rate=129.6e6))
+        self.assertIsNone(log.window(1000.0, 1015.0, SR)["ad_over_fraction"])
+        self.assertIsNone(FrontendLog().window(1000.0, 1015.0, SR)["ad_over_fraction"])
+
+    def test_listener_records_the_adc_rate(self):
+        log = FrontendLog()
+        st = _status()
+        st.frontend.input_samprate = 129600000
+        FrontendListener("x.local", log)._ingest(st, 1000.0)
+        self.assertEqual(log.latest().input_samprate, 129600000)
 
 
 class WindowBoundaryTests(unittest.TestCase):
