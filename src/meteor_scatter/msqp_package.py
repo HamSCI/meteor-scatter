@@ -82,6 +82,10 @@ def description_html(fields) -> str:
     return "".join(f"<p><strong>{html.escape(k)}:</strong> {html.escape(v)}</p>" for k, v in fields)
 
 
+# Zenodo will not publish a record without a publisher.
+PUBLISHER = "HamSCI"
+
+
 def record_metadata(title_text: str, desc_html: str, operator: str, today: date) -> dict:
     return {
         "access": {"record": "public", "files": "public"},
@@ -94,6 +98,7 @@ def record_metadata(title_text: str, desc_html: str, operator: str, today: date)
                                             "family_name": operator}}],
             "description": desc_html,
             "rights": [{"id": "cc-by-4.0"}],
+            "publisher": PUBLISHER,
         },
     }
 

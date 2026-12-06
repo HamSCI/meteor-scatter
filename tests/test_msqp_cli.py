@@ -1020,8 +1020,22 @@ class DraftTests(unittest.TestCase):
         z = FakeZenodo()
         run_draft(self.pkg, z, "comm-id", "upload")
         self.assertEqual(z.data, {"T.zip": b"PK", "ALL.TXT": b"x\n"})
-        self.assertEqual(z.md, {"metadata": {"title": "T"}})
+        self.assertEqual(z.md, {"metadata": {"title": "T", "publisher": "HamSCI"}})
         self.assertIn(("community", "comm-id"), z.calls)
+
+    def test_package_without_publisher_drafts_with_hamsci(self):
+        # Packages built by meteor-scatter before 2026-12-06 carry no publisher,
+        # and Zenodo will not publish without one.
+        z = FakeZenodo()
+        run_draft(self.pkg, z, "c", "upload")
+        self.assertEqual(z.md["metadata"]["publisher"], "HamSCI")
+
+    def test_package_naming_a_publisher_keeps_it(self):
+        (self.pkg / "metadata.json").write_text(
+            json.dumps({"metadata": {"title": "T", "publisher": "Someone Else"}}))
+        z = FakeZenodo()
+        run_draft(self.pkg, z, "c", "upload")
+        self.assertEqual(z.md["metadata"]["publisher"], "Someone Else")
 
     def test_state_file_records_progress(self):
         run_draft(self.pkg, FakeZenodo(), "c", "upload")

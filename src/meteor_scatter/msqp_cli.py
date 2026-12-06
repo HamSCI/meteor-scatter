@@ -830,6 +830,10 @@ def _draft(pkg_fd: int, pkg_dir: Path, zenodo, community_id: str) -> str:
         if not isinstance(md, dict):
             raise DraftRefused(f"{pkg_dir}: metadata.json is not a JSON object; rebuild the "
                                "package")
+        # A package built before the publisher existed (stations frozen for the
+        # Geminids) still drafts with one.
+        if isinstance(md.get("metadata", {}), dict):
+            md.setdefault("metadata", {}).setdefault("publisher", P.PUBLISHER)
         state = _read_state(pkg_fd, pkg_dir)
 
         def save():

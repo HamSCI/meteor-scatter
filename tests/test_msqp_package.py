@@ -44,6 +44,12 @@ class DescriptionTests(unittest.TestCase):
         self.assertEqual(md["metadata"]["rights"], [{"id": "cc-by-4.0"}])
         self.assertNotIn("submit", str(md).lower())
 
+    def test_metadata_names_hamsci_as_publisher(self):
+        # Zenodo refuses to publish a record without a publisher (Michael set
+        # HamSCI by hand on the 12-02 reference drafts).
+        md = P.record_metadata("t", "<p>x</p>", "Michael Hauan AC0G", date(2026, 12, 16))
+        self.assertEqual(md["metadata"]["publisher"], "HamSCI")
+
 
 class ReadmeIqTests(unittest.TestCase):
     CFG = {"operator": "M", "contact_email": "a@b.c", "antenna": "d", "comments": ""}
