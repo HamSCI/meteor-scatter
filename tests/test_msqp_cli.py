@@ -841,7 +841,8 @@ class CmdPackageTests(unittest.TestCase):
     def test_per_instance_env_file_overrides_coordination_env(self):
         self._no_instance_block()
         self.coord.write_text("STATION_REPORTER_ID=AC0G/XX\n")
-        (self.envdir / "AC0G=B4.env").write_text("STATION_REPORTER_ID='AC0G/B4'\n")
+        # the unit loads env/%i.env: the instance key AC0G-B4 (fa96137), not AC0G=B4
+        (self.envdir / "AC0G-B4.env").write_text("STATION_REPORTER_ID='AC0G/B4'\n")
         rc, out, err = self._run(instance="AC0G=B4")
         self.assertEqual(rc, 0, err)
 
