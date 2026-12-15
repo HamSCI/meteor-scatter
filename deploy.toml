@@ -163,3 +163,27 @@ decoding_software = "psk-recorder/0.1 (radiod={radiod_status})"
 [hs_uploader.pipeline.retry]
 base = 2.0
 cap_sec = 300.0
+
+# ---------------------------------------------------------------------------
+# Identity keys (CLIENT-CONTRACT §14.7).  `smd config reconcile` keeps these
+# keys in step with the station identity (site-profile.toml and
+# coordination.toml) after a move or a wizard re-run.  Keep this block the
+# same as sigmond's FALLBACK table in lib/sigmond/client_identity.py.
+# ---------------------------------------------------------------------------
+
+[[contract.identity]]
+file    = "/etc/meteor-scatter/meteor-scatter-config.toml"
+restart = ["meteor-scatter@*.service"]
+[contract.identity.keys]
+"station.callsign"    = "reporter_id"
+"station.grid_square" = "grid"
+"radiod[*].status"    = "radiod_status"
+
+[[contract.identity]]
+file    = "/etc/meteor-scatter/{instance}.toml"
+scope   = "instance"
+restart = ["meteor-scatter@{instance}.service"]
+[contract.identity.keys]
+"station.callsign"    = "reporter_id"
+"station.grid_square" = "grid"
+"radiod[*].status"    = "radiod_status"
