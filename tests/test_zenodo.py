@@ -1,5 +1,6 @@
-import json, tempfile, unittest
+import http.server, io, json, tempfile, threading, unittest
 from pathlib import Path
+from unittest import mock
 from meteor_scatter.zenodo import Zenodo, ZenodoError
 
 
@@ -7,6 +8,8 @@ class FakeTransport:
     def __init__(self, replies):
         self.replies, self.calls = list(replies), []
     def __call__(self, method, url, headers, data):
+        if hasattr(data, "read"):
+            data = data.read()              # a file closes once the upload returns
         self.calls.append((method, url, headers, data))
         return self.replies.pop(0)
 
@@ -115,6 +118,59 @@ class ZenodoRobustnessTests(unittest.TestCase):
         self.assertIn("authorization", {k.lower() for k in same.headers})
 
 
+class _NoWholeRead(io.BytesIO):
+    """A file that refuses to be read whole, as a 3.5 GB package must not be."""
+    largest = 0
+
+    def read(self, n=-1):
+        if n is None or n < 0:
+            raise AssertionError("the package was read whole into memory")
+        self.largest = max(self.largest, n)
+        return super().read(n)
+
+
+class StreamedUploadTests(unittest.TestCase):
+    """AC0G-ND 2026-12-16: a 224 MB package went out in one write, whose 120 s
+    limit covered the whole body, and timed out."""
+
+    def _server(self):
+        got = {}
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def _do(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                got[self.command, self.path] = (dict(self.headers), self.rfile.read(n))
+                self.send_response(200); self.send_header("Content-Length", "2")
+                self.end_headers(); self.wfile.write(b"{}")
+            do_POST = do_PUT = _do
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close); self.addCleanup(srv.shutdown)
+        return f"http://127.0.0.1:{srv.server_address[1]}", got
+
+    def test_a_file_goes_out_in_blocks_with_its_length(self):
+        base, got = self._server()
+        body = bytes(range(256)) * 4096                     # 1 MiB
+        f = _NoWholeRead(body)
+        Zenodo(base, "T").upload_bytes("abc", "a.zip", f)
+        headers, sent = got["PUT", "/api/records/abc/draft/files/a.zip/content"]
+        self.assertEqual(sent, body)
+        self.assertEqual(headers["Content-Length"], str(len(body)))
+        self.assertNotIn("Transfer-Encoding", headers)
+        self.assertLess(f.largest, len(body))
+
+    def test_upload_by_path_streams_too(self):
+        base, got = self._server()
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "a.zip"; p.write_bytes(b"PK" * 5000)
+            with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("read whole")):
+                Zenodo(base, "T").upload("abc", p)
+        self.assertEqual(got["PUT", "/api/records/abc/draft/files/a.zip/content"][1], b"PK" * 5000)
+
+
 class UploadBytesTests(unittest.TestCase):
     def test_upload_bytes_is_init_content_commit_with_the_given_key(self):
         t = FakeTransport([(201, b"{}"), (200, b"{}"), (200, b"{}")])
@@ -129,7 +185,7 @@ class UploadBytesTests(unittest.TestCase):
     def test_upload_by_path_delegates_to_upload_bytes(self):
         z = Zenodo("https://z", "T", transport=FakeTransport([]))
         seen = []
-        z.upload_bytes = lambda rid, key, data: seen.append((rid, key, data))
+        z.upload_bytes = lambda rid, key, data: seen.append((rid, key, data.read()))
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "a.zip"; p.write_bytes(b"PK")
             z.upload("abc", p)

@@ -981,7 +981,7 @@ class FakeZenodo:
     def upload_bytes(self, rid, key, data):
         if self.fail == key:
             self.fail = None; raise OSError("network")
-        self.calls.append(("upload", key)); self.data[key] = data
+        self.calls.append(("upload", key)); self.data[key] = data.read()
     def upload(self, rid, p):
         raise AssertionError("run_draft must not upload by path")
     def reserve_doi(self, rid): self.calls.append(("doi",))

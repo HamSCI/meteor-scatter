@@ -884,7 +884,7 @@ def _draft(pkg_fd: int, pkg_dir: Path, zenodo, community_id: str) -> str:
         done = zenodo.committed_files(rid)
         for name in (zip_name, "ALL.TXT"):
             if name not in done:
-                zenodo.upload_bytes(rid, name, held[name].read())
+                zenodo.upload_bytes(rid, name, held[name])
             if name not in state["uploaded"]:
                 state["uploaded"].append(name)
                 save()

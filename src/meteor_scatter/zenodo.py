@@ -54,12 +54,14 @@ class Zenodo:
         self._token = token
         self._t = transport or _urllib_transport
 
-    def _call(self, what, method, path, body=None, raw: bytes = None,
-              content_type="application/json"):
+    def _call(self, what, method, path, body=None, raw=None,
+              content_type="application/json", length: int = None):
         headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json"}
         data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
         if data is not None:
             headers["Content-Type"] = content_type
+        if length is not None:
+            headers["Content-Length"] = str(length)
         try:
             status, resp = self._t(method, self._base + path, headers, data)
         except OSError as e:  # URLError, socket timeout, connection reset
@@ -90,16 +92,24 @@ class Zenodo:
         return {e["key"] for e in r.get("entries", []) if e.get("status") == "completed"}
 
     def upload(self, record_id: str, path: Path) -> None:
-        self.upload_bytes(record_id, path.name, path.read_bytes())
+        with open(path, "rb") as f:
+            self.upload_bytes(record_id, path.name, f)
 
-    def upload_bytes(self, record_id: str, key: str, data: bytes) -> None:
+    def upload_bytes(self, record_id: str, key: str, data) -> None:
         """Upload `data` as the draft file `key`: start, send the content, commit.  The caller
-        reads the bytes (`msqp draft` reads them through a directory fd)."""
+        gives the bytes or an open binary file (`msqp draft` opens it through a directory fd).
+        A file goes out in small blocks, so a package of several GB never sits in memory and the
+        transport's timeout covers each block, not the whole transfer."""
+        length = None
+        if hasattr(data, "read"):
+            at = data.tell()
+            length = data.seek(0, 2) - at
+            data.seek(at)
         base = f"/api/records/{self._id(record_id)}/draft/files"
         self._call("start upload", "POST", base, [{"key": key}])
         key = urllib.parse.quote(key)
         self._call("upload", "PUT", f"{base}/{key}/content", raw=data,
-                   content_type="application/octet-stream")
+                   content_type="application/octet-stream", length=length)
         self._call("commit upload", "POST", f"{base}/{key}/commit")
 
     def reserve_doi(self, record_id: str) -> None:
