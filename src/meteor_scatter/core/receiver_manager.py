@@ -76,23 +76,6 @@ _VERIFY_RETRY_BACKOFF_S = 1.5
 _VERIFY_BUDGET_S = float(os.environ.get("METEOR_SCATTER_CHANNEL_VERIFY_BUDGET_S", "120"))
 
 
-def _resolve_encoding(enc_str: str) -> int:
-    """Map config encoding string to ka9q.Encoding integer.
-
-    Kept here (and re-exported from :mod:`recorder` for backwards
-    compatibility) so ReceiverManager has no upward dependency on
-    its caller.
-    """
-    mapping = {
-        "s16be": 2,
-        "s16le": 1,
-        "f32": 4,
-        "f32le": 4,
-        "f32be": 8,
-    }
-    return mapping.get(enc_str.lower(), 2)
-
-
 class RadiodUnavailable(RuntimeError):
     """radiod's name resolved but no channel could be provisioned.
 
@@ -200,7 +183,7 @@ class ReceiverManager:
         ``msqp_runtime`` (core/msqp.MsqpRuntime) archives each decoded
         recording with its sidecar; None deletes every recording after decode.
         """
-        from ka9q import MultiStream, RadiodControl
+        from ka9q import Encoding, MultiStream, RadiodControl
         # Lazy: stream.py imports numpy.  See module docstring.
         from meteor_scatter.core.stream import ChannelSink
 
@@ -310,7 +293,7 @@ class ReceiverManager:
                     self._radiod_id, mode.upper(), cfg_encoding,
                 )
             encoding_str = "f32"
-            encoding_int = _resolve_encoding("f32")
+            encoding_int = Encoding.F32LE
 
             # Whatever a crash left in the spool is no slot's any more.
             from meteor_scatter.core.slot import sweep_spool

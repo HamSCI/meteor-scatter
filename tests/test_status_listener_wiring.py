@@ -46,6 +46,7 @@ def _fake_ka9q_modules():
     ka9q.RadiodControl = MagicMock(name="RadiodControl")
     ka9q.MultiStream = MagicMock(name="MultiStream")
     ka9q.SlotClock = MagicMock(name="SlotClock")
+    ka9q.Encoding = types.SimpleNamespace(F32LE=4)
 
     class _FakeSlotClockDesyncError(Exception):
         pass
