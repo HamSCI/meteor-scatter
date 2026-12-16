@@ -454,6 +454,26 @@ class ReceiverManager:
                     return False
         return False
 
+    def _follow_restore(self, restored):
+        """Wrap a sink's on_stream_restored so the status listener moves too.
+
+        After a radiod restart MultiStream hands the sink a NEW ChannelInfo.
+        The listener refreshed only the one registered at provisioning, so
+        the sink's copy froze at the restart and its slots stopped following
+        radiod's mapping until this process restarted.
+        """
+        def on_restored(channel_info):
+            listener = self._status_listener
+            if listener is not None and channel_info is not None:
+                try:
+                    listener.register_channel(channel_info)
+                except Exception as e:  # noqa: BLE001 -- never block recovery
+                    logger.warning("status listener did not take the restored "
+                                   "channel %s: %s",
+                                   getattr(channel_info, "ssrc", "?"), e)
+            restored(channel_info)
+        return on_restored
+
     def _add_sink_to_multi(
         self, sink: ChannelSink, multi_by_group: dict,
         timeout: float = _VERIFY_TIMEOUT_S,
@@ -512,7 +532,7 @@ class ReceiverManager:
             gain=0.0,
             on_samples=sink.on_samples,
             on_stream_dropped=sink.on_stream_dropped,
-            on_stream_restored=sink.on_stream_restored,
+            on_stream_restored=self._follow_restore(sink.on_stream_restored),
             lifetime=lifetime_arg,
             timeout=timeout,
             **edges,
