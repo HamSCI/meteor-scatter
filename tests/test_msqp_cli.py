@@ -383,6 +383,43 @@ class PackageHardeningTests(unittest.TestCase):
         self.assertEqual(r.files, 1)
         self.assertEqual(len(r.skipped), 1)
 
+    def _status_at(self, after_slot_s, stem="261213_235930", slot=1797206370.0):
+        """Say when radiod's status reached the recorder, seconds after the slot's label."""
+        side = self.day13 / f"{stem}.json"
+        d = json.loads(side.read_text())
+        d["channel_reported"] = {"received_at": slot + after_slot_s}
+        side.write_text(json.dumps(d))
+
+    def test_label_far_from_the_status_time_is_skipped_and_reported(self):
+        # AC0G-ND 2026-12-16: radiod restarted, and one slot cut before the
+        # recorder followed was labelled 48 h ahead (261218_160645).
+        for off in (-174059.8, 174059.8, -121.0, 121.0):
+            with self.subTest(off=off):
+                self._status_at(off)
+                r = self._build()
+                self.assertEqual(r.files, 1)
+                self.assertEqual(len(r.skipped), 1)
+                self.assertIn("261213_235930.wav", r.skipped[0])
+                self.assertIn("time label", r.skipped[0])
+                self.assertEqual(len((r.dir / "ALL.TXT").read_text().splitlines()), 1)
+                with zipfile.ZipFile(r.zip_path) as z:
+                    self.assertFalse([n for n in z.namelist() if "261213_235930" in n])
+
+    def test_label_near_the_status_time_is_kept(self):
+        # The range six stations showed over 14,000 recordings: -12.4 to +37.8 s.
+        for off in (-12.4, 0.0, 37.8):
+            with self.subTest(off=off):
+                self._status_at(off)
+                self.assertEqual(self._build().files, 2)
+
+    def test_recording_without_a_status_time_is_kept(self):
+        side = self.day13 / "261213_235930.json"
+        d = json.loads(side.read_text())
+        for reported in (None, {}, {"received_at": None}):
+            with self.subTest(reported=reported):
+                side.write_text(json.dumps({**d, "channel_reported": reported}))
+                self.assertEqual(self._build().files, 2)
+
     def test_corrupt_sidecar_skipped_and_reported(self):
         (self.day13 / "261213_235930.json").write_text("{not json")
         r = self._build()

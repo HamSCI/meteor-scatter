@@ -141,6 +141,36 @@ def adc_rail_event(side: dict):
 
 SIDECAR_KEYS = ("slot_start_utc", "dial_freq_hz", "decodes")
 
+#: How far a slot's label may lie from the moment radiod's latest status packet
+#: reached the recorder.  Good recordings on six stations ran -12.4 to +37.8 s
+#: (2026-11-29 to 12-16, 14,000 files).  When radiod restarts, its sample count
+#: starts over, and a slot cut before the recorder follows can carry a label
+#: days off (AC0G-ND 2026-12-16: 48 h).
+LABEL_LIMIT_SEC = 120.0
+
+
+def _check_label(side: dict) -> None:
+    """ValueError when the slot's time label contradicts the sidecar's status time.
+
+    The status time comes from the host clock, so it only refuses a recording;
+    it never corrects one.  A sidecar without a status time passes: there is
+    nothing to compare.  `timing` offers no test: its slide follows lost samples
+    and reached 98 s on good recordings."""
+    reported = side.get("channel_reported")
+    got = reported.get("received_at") if isinstance(reported, dict) else None
+    if isinstance(got, bool) or not isinstance(got, (int, float)):
+        return
+    try:
+        label = datetime.fromisoformat(side["slot_start_utc"])
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"unreadable slot_start_utc ({e})")
+    if label.tzinfo is None:
+        label = label.replace(tzinfo=timezone.utc)
+    off = label.timestamp() - got
+    if not abs(off) <= LABEL_LIMIT_SEC:         # NaN fails too
+        raise ValueError(f"time label {side['slot_start_utc']} lies {off:+.0f} s from the "
+                         f"status packet it was recorded with; the label is wrong")
+
 
 def _open_sub(name: str, dir_fd) -> int:
     """fd of directory `name` (a path, when dir_fd is None) opened without following a link."""
@@ -256,6 +286,7 @@ def _check_recording(root_fd: int, parts):
         raise ValueError("sidecar lacks " + ", ".join(missing))
     if not isinstance(side["decodes"], list):
         raise ValueError("sidecar decodes is not a list")
+    _check_label(side)
     for d in side["decodes"]:
         msg = d.get("message") if isinstance(d, dict) else None
         if isinstance(msg, str) and msg != "".join(msg.splitlines()):

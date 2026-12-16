@@ -425,6 +425,10 @@ empty.
 sudo meteor-scatter msqp package --instance <reporter-id> --from 2026-12-12 --to 2026-12-15
 ```
 
+The command leaves out, and lists as `skipped`, any recording whose time label lies more than
+two minutes from the radiod status packet it was recorded with.  A radiod restart can cause that.
+The recording stays in the archive.
+
 The two dates give the first and last UTC start day, inclusive.  The command builds
 `/var/lib/meteor-scatter/msqp/<title>/`, where the title has the MSQP form
 `<CALL> <GRID6> <YYYYMMDD-DD> Meteor Scatter QSO Party` and `/` becomes `-`.  The directory
