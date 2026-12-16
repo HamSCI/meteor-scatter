@@ -569,7 +569,7 @@ class PackageHardeningTests(unittest.TestCase):
 PKG_CONFIG = """\
 [station]
 callsign = "AC0G"
-grid_square = "EM38ww40pk"
+grid_square = "EM38ww00aa"
 
 [instance]
 reporter_id = "AC0G/B4"

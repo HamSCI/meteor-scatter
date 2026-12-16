@@ -27,14 +27,14 @@ class DescriptionTests(unittest.TestCase):
     CFG = {"operator": "Michael Hauan AC0G", "contact_email": "a@b.c", "antenna": "dipole", "comments": ""}
 
     def test_fields_in_msqp_order_with_monitor_values(self):
-        f = dict(P.description_fields(self.CFG, "AC0G/B4", "EM38ww40pk", ["10m", "6m"], "v1"))
+        f = dict(P.description_fields(self.CFG, "AC0G/B4", "EM38ww00aa", ["10m", "6m"], "v1"))
         self.assertEqual(f["Operation Mode"], "Receive Only")
         self.assertEqual(f["Transmitter Output Power"], "NA")
         self.assertEqual(f["Six Character Grid Square"], "EM38WW")
         self.assertEqual(f["Bands Operated"], "10m, 6m")
         self.assertIn("AGC", f["Additional Comments"])
         self.assertIn("v1", f["Additional Comments"])
-        keys = [k for k, _ in P.description_fields(self.CFG, "AC0G/B4", "EM38ww40pk", ["6m"], "v1")]
+        keys = [k for k, _ in P.description_fields(self.CFG, "AC0G/B4", "EM38ww00aa", ["6m"], "v1")]
         self.assertEqual(keys, P.MSQP_FIELD_ORDER)
 
     def test_metadata_never_asks_to_publish(self):

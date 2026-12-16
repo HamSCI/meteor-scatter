@@ -119,7 +119,7 @@ init` (first time) and `config edit` (subsequent) launch a menu-driven
 wizard:
 
 ```
-Station    Call=AC0G  Grid=EM38ww40pk
+Station    Call=AC0G  Grid=EM38ww
 Paths      spool=/var/lib/meteor-scatter  decoder=jt9
 Processing lifetime=6000 frames
 Timing     chain_delay=0 ns (sigmond usually overrides)

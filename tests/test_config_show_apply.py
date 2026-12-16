@@ -77,7 +77,7 @@ def _apply(payload, tmp_path: Path, *, existing: str = "") -> int:
 _FIXTURE_WITH_RADIOD = '''\
 [station]
 callsign = "AC0G"
-grid_square = "EM38ww40pk"
+grid_square = "EM38ww"
 
 [paths]
 spool_dir = "/var/lib/meteor-scatter"
@@ -188,7 +188,7 @@ def test_apply_deep_merges_with_existing(tmp_path: Path) -> None:
     with open(tmp_path / "c.toml", "rb") as f:
         loaded = tomllib.load(f)
     assert loaded["station"]["callsign"]    == "K1JT"      # overwritten
-    assert loaded["station"]["grid_square"] == "EM38ww40pk"  # preserved
+    assert loaded["station"]["grid_square"] == "EM38ww"  # preserved
     assert loaded["paths"]["keep_wav"]      is False         # preserved
 
 
@@ -243,7 +243,7 @@ def test_apply_rejects_bad_msqp_value(tmp_path: Path, capsys) -> None:
 
 def test_serialize_toml_round_trips_via_tomllib() -> None:
     src = {
-        "station":    {"callsign": "AC0G", "grid_square": "EM38ww40pk"},
+        "station":    {"callsign": "AC0G", "grid_square": "EM38ww"},
         "paths":      {"keep_wav": False},
         "processing": {"radiod_lifetime_frames": 6000},
         "radiod": [

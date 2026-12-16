@@ -1,6 +1,6 @@
 [station]
 callsign    = "AC0G"
-grid_square = "EM38ww40pk"
+grid_square = "EM38ww"
 
 [paths]
 spool_dir   = "/tmp/meteor-scatter-test/spool"

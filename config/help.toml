@@ -30,7 +30,7 @@ up to 10 characters supported by PSKReporter for fine-grained location.
 
 Pre-filled from coordination.env STATION_GRID if available.
 Online converters: https://www.giangrandi.org/electronics/radio/qthloccalc.shtml"""
-example        = "EM38ww40pk"
+example        = "EM38ww"
 validator_hint = "2 letters + 2 digits + 2-8 alphanumeric chars"
 required       = true
 

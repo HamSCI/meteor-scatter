@@ -43,8 +43,8 @@ def test_grid_center_four_and_six_characters() -> None:
     assert 38.9 < lat < 39.0 and -92.2 < lon < -92.0
     assert P.grid_center("em38") == (38.5, -93.0)
     # B4's config carries a 10-character locator.
-    assert P.grid_center("EM38ww40pk") == P.grid_center("EM38ww")
-    assert P.Classifier("EM38ww40pk").host_grid_ok
+    assert P.grid_center("EM38ww00aa") == P.grid_center("EM38ww")
+    assert P.Classifier("EM38ww00aa").host_grid_ok
     for bad in ("RR73", "RR7", "", "ZZ99"):
         assert P.grid_center(bad) is None
 
