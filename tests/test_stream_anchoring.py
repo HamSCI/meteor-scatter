@@ -233,6 +233,45 @@ class TestDesyncRecovery(unittest.TestCase):
             _cleanup_sink(sink)
 
 
+class _AgedChannelInfo(_FakeChannelInfo):
+    """As ka9q-python gives it: the pair knows how long ago it arrived."""
+    age = None
+
+    def anchor_age_s(self):
+        return self.age
+
+
+class TestFirstAnchorWaitsForAFreshPair(unittest.TestCase):
+    """The first samples after a radiod restart can beat the first STATUS
+    packet; anchoring on the old pair put WB7ABP 859 s off (2026-12-08)."""
+
+    def test_old_pair_holds_the_batch_and_a_fresh_one_anchors(self):
+        sink = _make_sink(authority_reader=_NoAuthority())
+        ci = _AgedChannelInfo()
+        ci.age = 859.0
+        sink.set_channel_info(ci)
+        try:
+            n = 2400
+            with mock.patch("ka9q.rtp_to_utc", return_value=1_700_000_500.0):
+                with mock.patch.object(sink._ring, "push") as push:
+                    sink.on_samples(np.zeros(n, dtype=np.float32),
+                                    _FakeQuality(last_rtp_timestamp=1_000_000 + n))
+                    self.assertFalse(sink._clock.anchored)
+                    push.assert_not_called()
+                    ci.age = 0.3
+                    sink.on_samples(np.zeros(n, dtype=np.float32),
+                                    _FakeQuality(last_rtp_timestamp=1_000_000 + 2 * n))
+                    self.assertTrue(sink._clock.anchored)
+                    # Later batches never ask again: an aging pair is sound
+                    # once the stream is anchored.
+                    ci.age = 900.0
+                    sink.on_samples(np.zeros(n, dtype=np.float32),
+                                    _FakeQuality(last_rtp_timestamp=1_000_000 + 3 * n))
+            self.assertEqual(push.call_count, 2)
+        finally:
+            _cleanup_sink(sink)
+
+
 if __name__ == "__main__":
     unittest.main()
 

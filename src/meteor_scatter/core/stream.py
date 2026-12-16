@@ -158,6 +158,9 @@ class ChannelSink:
         # immune, so we defer to radiod's RTP and never re-anchor on status
         # jitter.
         self._channel_info = None
+        # Holds the first anchor until radiod's pair is recent (FreshPairGate).
+        from hamsci_dsp.timing import FreshPairGate
+        self._pair_gate = FreshPairGate()
         # Diagnostic: how the current SlotClock anchor was derived.
         self._anchor_source: str = ""        # "rtp_to_utc[+authority]" | "wallclock_fallback"
         # The anchor itself — its UTC is the wrap hint for every re-pin, and
@@ -314,6 +317,11 @@ class ChannelSink:
                 self._mode.upper(), self._frequency_hz, why,
             )
             self._reset_timing()
+
+        # Right after a radiod restart the pair held may predate it; an anchor
+        # on it would mislabel every slot.  Drop this batch and ask again.
+        if not self._clock.anchored and not self._pair_gate.ready(self._channel_info):
+            return
 
         try:
             with self._clock_lock:
