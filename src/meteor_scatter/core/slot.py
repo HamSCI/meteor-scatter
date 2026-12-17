@@ -126,6 +126,23 @@ def sweep_spool(spool_dir: Path, max_age_sec: float, now: Optional[float] = None
     return removed
 
 
+# A slot cannot finish before its nominal end: its samples arrive in real time.
+# One that does, by more than this, carries a wrong label.  After a radiod
+# restart the new clock pair, read against the old anchor sample, puts the grid
+# ahead by the old radiod's uptime (KJ6MKI 2026-12-16, psk-recorder: 218 spots
+# stamped 4 h 13 m in the future).
+# METEOR_SCATTER_WALLCLOCK_GUARD_SEC; 0 or less turns the check off.
+WALLCLOCK_GUARD_SEC_DEFAULT = 5.0
+
+
+def _wallclock_guard_env() -> float:
+    try:
+        return float(os.environ.get("METEOR_SCATTER_WALLCLOCK_GUARD_SEC",
+                                    str(WALLCLOCK_GUARD_SEC_DEFAULT)))
+    except ValueError:
+        return WALLCLOCK_GUARD_SEC_DEFAULT
+
+
 class SlotWorker:
     """Extracts cadence-aligned audio slots from a Ring and decodes them."""
 
@@ -245,6 +262,8 @@ class SlotWorker:
         self.decodes_fail = 0
         self._jt9_usage_seen = False   # one ERROR per episode, not per slot
         self.slots_empty = 0
+        self.slots_refused = 0         # slots labelled later than now, never decoded
+        self._wallclock_threshold = _wallclock_guard_env()
 
     def inflight_snapshot(self) -> tuple[int, float]:
         """(jt9 decodes not yet reaped, age of the oldest in seconds).
@@ -365,6 +384,23 @@ class SlotWorker:
             return
 
         for start_off, start_utc, snapshot in harvested:
+            # Before the samples: a slot far in the future holds none, and the
+            # channel must still recover.
+            early_by = start_utc + self._cadence_sec - time.time()
+            if self._wallclock_threshold > 0 and early_by > self._wallclock_threshold:
+                self.slots_refused += 1
+                self.slots_empty += 1       # the slot was worked: feeds the watchdog
+                self._episode(
+                    "later_than_now", 1,
+                    f"TIMING FAULT: slot at {start_utc:.1f} ends {early_by:.1f} s from now; "
+                    "the anchor runs ahead of UTC (radiod restarted?).  Not decoding it; "
+                    "re-anchoring from radiod's live mapping.  Logged once",
+                    "slots no longer run ahead of UTC")
+                if self._on_desync is not None:
+                    self._on_desync()
+                # The rest were cut from the same wrong mapping.
+                break
+            self._episode("later_than_now", 0, "", "slots no longer run ahead of UTC")
             samples = self._ring.extract_by_offset(start_off, cadence_samples)
             if samples is None:
                 self.slots_empty += 1
