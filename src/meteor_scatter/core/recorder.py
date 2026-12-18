@@ -303,8 +303,8 @@ class MeteorScatterRecorder:
         )
         log_dir = Path(self._paths.get("log_dir", "/var/log/meteor-scatter"))
 
-        # radiod LIFETIME tag (ka9q-python ≥3.13.0).  0 = no LIFETIME tag
-        # sent + no keep-alive; >0 = self-destruct after N frames,
+        # radiod LIFETIME tag (ka9q-python ≥3.13.0).  0 = an explicit
+        # LIFETIME 0 (never expires) + no keep-alive; >0 = self-destruct after N frames,
         # refreshed at frames/4 cadence while we're alive.  See DEFAULTS
         # in config.py.  Phase A of the WSPR fix proved the keepalive-
         # vs-expiry race wedges channels at Template defaults under

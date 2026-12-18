@@ -472,15 +472,11 @@ class ReceiverManager:
         """
         from ka9q import MultiStream
 
-        # ``lifetime=None`` when configured to 0 — distinguishes "no
-        # LIFETIME tag at all" (radiod template default applies) from
-        # "finite N frames" (self-destruct timer enabled).  Phase A of
-        # the WSPR fix proved the keepalive-vs-expiry race wedges
-        # channels at Template defaults; same race exists here.
-        lifetime_arg: Optional[int] = (
-            self._radiod_lifetime_frames
-            if self._radiod_lifetime_frames > 0 else None
-        )
+        # Always send an explicit LIFETIME: 0 means "never expires" to
+        # radiod.  Omitting the tag (lifetime=None) would hand the channel
+        # radiod's default for tagless dynamic channels, which ka9q-radio
+        # PR #316 sets to 20 s.  Only a finite lifetime gets a keep-alive.
+        lifetime_arg: int = self._radiod_lifetime_frames
 
         # AGC off at 0 dB, stated rather than left to ka9q-python's defaults:
         # MSQP recordings and their scale_db rest on a fixed channel gain
@@ -532,7 +528,7 @@ class ReceiverManager:
             except Exception as e:
                 logger.debug("register_channel failed for ssrc %s: %s",
                              getattr(ch_info, "ssrc", "?"), e)
-        if lifetime_arg is not None:
+        if lifetime_arg > 0:
             self._lifetime_entries.append((multi, ch_info.ssrc))
 
     def start_streams(self) -> None:

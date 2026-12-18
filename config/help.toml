@@ -198,8 +198,8 @@ Default 6000 ≈ 2 minutes at radiod's default 20 ms blocktime
 (~50 Hz).  The recorder refreshes the lifetime every (frames / 4)
 seconds while running.
 
-Special value: 0 = infinite (no LIFETIME tag, no keep-alive --
-radiod owns the channel for its full template default).  Use only
+Special value: 0 = infinite (an explicit LIFETIME 0, no keep-alive --
+the channel lives until radiod restarts or someone removes it).  Use only
 when you truly want a channel to outlive the recorder."""
 example        = "6000"
 validator_hint = "non-negative integer (frames; 0 = infinite)"

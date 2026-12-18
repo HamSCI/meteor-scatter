@@ -99,9 +99,9 @@ DEFAULTS: dict[str, Any] = {
         # recorder refreshes lifetime every (frames / 4) seconds while
         # running, so a crashed/killed recorder leaves no residual
         # channels on radiod within ~2 min.
-        # 0 = infinite (no LIFETIME tag, no keep-alive — radiod owns the
-        # channel for its full template default).  Use only when you
-        # truly want a channel to outlive the recorder.
+        # 0 = infinite (an explicit LIFETIME 0, no keep-alive — the
+        # channel lives until radiod restarts or someone removes it).
+        # Use only when you truly want a channel to outlive the recorder.
         "radiod_lifetime_frames": 6000,
     },
 }

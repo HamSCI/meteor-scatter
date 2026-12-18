@@ -6,7 +6,7 @@ or killed recorder can't leave channels lingering on radiod beyond
 
 Two surfaces under test:
   * config: ``processing.radiod_lifetime_frames`` defaults to 6000,
-    validates non-negative int, sentinel 0 = "no LIFETIME tag".
+    validates non-negative int, sentinel 0 = "explicit LIFETIME 0, never expires".
   * keep-alive thread: refreshes every (frames/50/4) seconds against
     every (MultiStream, ssrc) the provisioner registered; survives
     individual `set_channel_lifetime` failures (radiod restart etc.).
@@ -74,7 +74,7 @@ class ConfigDefaultsTests(unittest.TestCase):
         )
 
     def test_zero_means_no_lifetime_tag(self):
-        # 0 is the sentinel for "don't send LIFETIME, no keep-alive."
+        # 0 is the sentinel for "LIFETIME 0 (never expires), no keep-alive."
         path = self._write_config(
             '[processing]\nradiod_lifetime_frames = 0\n'
             '[[radiod]]\nstatus = "host"\n'
