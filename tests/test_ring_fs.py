@@ -304,3 +304,16 @@ class InheritedFdTests(unittest.TestCase):
                 self.assertEqual(seen["target"], "/dev/fd/7")
                 self.assertFalse((Path(td) / "mnt").exists())
                 fs.stop()
+
+
+class NoFusermountTests(unittest.TestCase):
+    def test_library_only_station_stops_cleanly(self):
+        """A library-only station has no fusermount3; nothing raises on the way out."""
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(ring_fs.subprocess, "run",
+                                  side_effect=FileNotFoundError("fusermount3")), \
+                mock.patch.object(ring_fs.RingFS, "mounted",
+                                  new_callable=mock.PropertyMock, return_value=True):
+            fs = ring_fs.RingFS(Path(td) / "mnt")
+            fs._fusermount_unmount()
+            fs.stop()

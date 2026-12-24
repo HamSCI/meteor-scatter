@@ -20,7 +20,8 @@ dependencies = [
     "tomli>=2.0; python_version < '3.11'",
     "zstandard>=0.22.0",
     # ring_fs (opt-in, METEOR_SCATTER_RING_FS=1): pure-Python ctypes binding to
-    # libfuse3, which comes from apt (fuse3).  Imported only when ring_fs is on.
+    # libfuse3, which comes from apt (libfuse3-4; libfuse3-3 before Debian 13).
+    # Imported only when ring_fs is on.
     "mfusepy>=3.2.0",
 ]
 

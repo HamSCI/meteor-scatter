@@ -293,17 +293,22 @@ class RingFS:
         # libfuse has answered the kernel's INIT.
         return self._ready.is_set() if self.fuse_fd is not None else self.mounted
 
+    def _fusermount_unmount(self) -> None:
+        """Lazy unmount of a mount we made ourselves (no-fd mode).  A station
+        with only libfuse3 has no fusermount3; that is not an error here."""
+        try:
+            subprocess.run(["fusermount3", "-u", "-z", str(self.mountpoint)],
+                           capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError) as e:
+            logger.warning("ring_fs: could not unmount %s: %s", self.mountpoint, e)
+
     def _abandon(self) -> None:
         """Unmount (lazily) whatever the FUSE thread mounted and wait for it."""
         if self.fuse_fd is not None:
             # Not ours to unmount (no privilege); the unit's ExecStopPost does.
             # The loop never got INIT, so nothing will open a file here.
             return
-        try:
-            subprocess.run(["fusermount3", "-u", "-z", str(self.mountpoint)],
-                           capture_output=True, timeout=10)
-        except (OSError, subprocess.SubprocessError) as e:
-            logger.warning("ring_fs: could not unmount %s: %s", self.mountpoint, e)
+        self._fusermount_unmount()
         if self._thread is not None:
             self._thread.join(timeout=10)
 
@@ -313,8 +318,7 @@ class RingFS:
         if _current is self:
             _current = None
         if self.mounted and self.fuse_fd is None:
-            subprocess.run(["fusermount3", "-u", "-z", str(self.mountpoint)],
-                           capture_output=True, timeout=10)
+            self._fusermount_unmount()
         with self._lock:
             files, self._files = list(self._files.values()), {}
         for wav in files:
@@ -329,8 +333,7 @@ class RingFS:
         except OSError as e:
             stale = e.errno == errno.ENOTCONN
         if stale or self.mounted:
-            subprocess.run(["fusermount3", "-u", "-z", str(self.mountpoint)],
-                           capture_output=True, timeout=10)
+            self._fusermount_unmount()
 
 
 def _make_operations(mfusepy, fs: RingFS):

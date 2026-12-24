@@ -105,9 +105,9 @@ name = "whiptail"
 note = "optional UI for `meteor-scatter config init|edit` interactive wizard; absent → stdin-prompt fallback in configurator.py"
 
 [[deps.apt]]
-name = "fuse3"
+name = "libfuse3-4"
 optional = true
-note = "libfuse3 for ring_fs (METEOR_SCATTER_RING_FS=1, systemd/60-ring-fs.conf.example); absent -> spool WAVs as before. Sigmond's install.sh installs it."
+note = "libfuse3 for ring_fs (METEOR_SCATTER_RING_FS=1, systemd/60-ring-fs.conf.example); libfuse3-3 before Debian 13. Only the library: the drop-in mounts as root, so nothing runs fusermount3. Absent -> spool WAVs as before. Sigmond's install.sh installs it."
 
 # ---------------------------------------------------------------------------
 # Sigmond UI hooks (drop-in registration for `smd watch` + TUI Activity).
