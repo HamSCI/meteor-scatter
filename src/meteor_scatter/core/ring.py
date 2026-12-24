@@ -93,6 +93,30 @@ class Ring:
             _, first_off = self._chunks[0]
             return first_off
 
+    def _pieces(self, start_offset: int, n_samples: int):
+        """(pieces, collected): views of the resident chunks covering the window.
+
+        Each piece is ``(dest_index, view)``.  Caller holds the lock.
+        """
+        end_offset = start_offset + n_samples
+        pieces: list[tuple[int, np.ndarray]] = []   # (dest_index, samples)
+        collected = 0
+        for chunk_samples, chunk_off in self._chunks:
+            chunk_end = chunk_off + len(chunk_samples)
+            if chunk_end <= start_offset:
+                continue
+            if chunk_off >= end_offset:
+                break
+            src_start = max(0, start_offset - chunk_off)
+            src_end = min(len(chunk_samples), end_offset - chunk_off)
+            if src_start >= src_end:
+                continue
+            dest_index = (chunk_off + src_start) - start_offset
+            piece = chunk_samples[src_start:src_end]
+            pieces.append((dest_index, piece))
+            collected += len(piece)
+        return pieces, collected
+
     def extract_by_offset(
         self, start_offset: int, n_samples: int
     ) -> Optional[np.ndarray]:
@@ -103,26 +127,10 @@ class Ring:
         shortfall inside the window (an evicted head or a not-yet-arrived
         tail) is zero-padded so the decoder always gets a fixed-length slot.
         """
-        end_offset = start_offset + n_samples
         with self._lock:
             if not self._chunks:
                 return None
-            pieces: list[tuple[int, np.ndarray]] = []   # (dest_index, samples)
-            collected = 0
-            for chunk_samples, chunk_off in self._chunks:
-                chunk_end = chunk_off + len(chunk_samples)
-                if chunk_end <= start_offset:
-                    continue
-                if chunk_off >= end_offset:
-                    break
-                src_start = max(0, start_offset - chunk_off)
-                src_end = min(len(chunk_samples), end_offset - chunk_off)
-                if src_start >= src_end:
-                    continue
-                dest_index = (chunk_off + src_start) - start_offset
-                piece = chunk_samples[src_start:src_end]
-                pieces.append((dest_index, piece))
-                collected += len(piece)
+            pieces, collected = self._pieces(start_offset, n_samples)
 
         if collected < n_samples * 0.9:
             return None
@@ -132,6 +140,21 @@ class Ring:
             result[dest_index:dest_index + len(piece)] = piece
         return result
 
+    def lease_by_offset(
+        self, start_offset: int, n_samples: int
+    ) -> Optional["RingSlice"]:
+        """The same window as extract_by_offset, held in place instead of copied.
+
+        None under the same 90% rule.  See RingSlice.
+        """
+        with self._lock:
+            if not self._chunks:
+                return None
+            pieces, collected = self._pieces(start_offset, n_samples)
+        if collected < n_samples * 0.9:
+            return None
+        return RingSlice(pieces, n_samples, self._dtype)
+
     @property
     def sample_rate(self) -> int:
         return self._sample_rate
@@ -140,3 +163,37 @@ class Ring:
     def total_samples(self) -> int:
         with self._lock:
             return self._total_samples
+
+
+class RingSlice:
+    """One slot's window, held as references to the ring's own chunk arrays.
+
+    The ring never writes into a chunk after push() (ka9q-python delivers a fresh array per
+    batch) and evicts chunks by dropping its reference, so a slice keeps its audio intact
+    after the ring moves on, with nothing copied: a reader gets a span assembled on demand
+    (read), gaps as zeros exactly as extract_by_offset fills them.  release() lets the chunks go.
+    """
+
+    def __init__(self, pieces: list, n_samples: int, dtype):
+        self._pieces = pieces
+        self.n_samples = int(n_samples)
+        self.dtype = np.dtype(dtype)
+        self.released = False
+
+    def read(self, i0: int, i1: int) -> np.ndarray:
+        """Samples [i0, i1) of the window (clamped), as a new array."""
+        if self.released:
+            raise ValueError("ring slice already released")
+        i0 = max(0, int(i0))
+        i1 = min(self.n_samples, int(i1))
+        out = np.zeros(max(0, i1 - i0), dtype=self.dtype)
+        for dest, piece in self._pieces:
+            a = max(i0, dest)
+            b = min(i1, dest + len(piece))
+            if a < b:
+                out[a - i0:b - i0] = piece[a - dest:b - dest]
+        return out
+
+    def release(self) -> None:
+        self._pieces = []
+        self.released = True

@@ -418,6 +418,7 @@ class MeteorScatterRecorder:
         self._running = True
         signal.signal(signal.SIGTERM, self._on_signal)
         signal.signal(signal.SIGINT, self._on_signal)
+        self._ring_fs = self._start_ring_fs()
 
         try:
             # V1 fix layer 1: gate ensure_channel() on chrony being
@@ -439,6 +440,21 @@ class MeteorScatterRecorder:
             logger.exception("Fatal error in recorder")
         finally:
             self._shutdown()
+            if self._ring_fs is not None:
+                self._ring_fs.stop()
+
+    def _start_ring_fs(self):
+        """METEOR_SCATTER_RING_FS=1: serve slot WAVs from the rings (core/ring_fs.py).
+
+        From the main thread, before any channel starts.  None when off or when it cannot
+        mount; the workers then write spool WAVs as before.
+        """
+        if os.environ.get("METEOR_SCATTER_RING_FS", "") != "1":
+            return None
+        from meteor_scatter.core.ring_fs import RingFS
+        root = Path(self._paths.get("spool_dir", "/var/lib/meteor-scatter"))
+        fs = RingFS(Path(os.environ.get("METEOR_SCATTER_RING_FS_DIR") or root / ".ringfs"))
+        return fs if fs.start() else None
 
     # --- Per-source orchestration -------------------------------------
 
@@ -1007,6 +1023,8 @@ class MeteorScatterRecorder:
         while self._running:
             self._write_applied_state()
             self._msqp_housekeeping(time.monotonic())
+            if getattr(self, "_ring_fs", None) is not None:
+                logger.info("ring_fs: %s", self._ring_fs.to_dict())
             # Aggregate per (radiod, mode) so the multi-source case
             # surfaces each source's contribution.  Single-source
             # deployments emit one line per mode exactly like before.

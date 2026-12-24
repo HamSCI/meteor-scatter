@@ -58,7 +58,8 @@ from meteor_scatter.config import CAPTURE_MODES
 from meteor_scatter.core import decoder as _decoder
 from meteor_scatter.core.iq import iq_to_usb_audio, write_iq_wav
 from meteor_scatter.core.ring import Ring
-from meteor_scatter.core.wav import WavStats, write_wav, write_wav_f32
+from meteor_scatter.core.wav import WavStats, _set_xattrs, write_wav, write_wav_f32
+from meteor_scatter.core import ring_fs as _ring_fs
 
 logger = logging.getLogger(__name__)
 
@@ -226,6 +227,8 @@ class SlotWorker:
         # Returns how the sink labels each batch's first sample (ChannelSink.rtp_basis).
         self._get_rtp_basis = get_rtp_basis
         self._slot_timing: dict[Path, dict] = {}
+        # ring_fs verify mode: the plain copy of each served slot, checked at finish.
+        self._ring_verify: dict[Path, Optional[np.ndarray]] = {}
         self._anchor_rtp_missing = False
         # Conditions that last across slots: key -> [slots so far, samples so far].
         self._episodes: dict[str, list[int]] = {}
@@ -401,7 +404,11 @@ class SlotWorker:
                 # The rest were cut from the same wrong mapping.
                 break
             self._episode("later_than_now", 0, "", "slots no longer run ahead of UTC")
-            samples = self._ring.extract_by_offset(start_off, cadence_samples)
+            fs = _ring_fs.current() if self._capture != "iq" else None
+            if fs is not None:
+                samples = self._ring.lease_by_offset(start_off, cadence_samples)
+            else:
+                samples = self._ring.extract_by_offset(start_off, cadence_samples)
             if samples is None:
                 self.slots_empty += 1
                 self._episode(
@@ -411,6 +418,10 @@ class SlotWorker:
                     "slots complete again")
                 continue
             self._episode("insufficient", 0, "", "slots complete again")
+            if fs is not None:
+                wav_path = self._publish_ring_wav(fs, samples, start_utc, start_off, snapshot)
+                self._fork_decoder(wav_path, start_utc)
+                continue
             wav_path = self._write_spool_wav(samples, start_utc, start_off, snapshot)
             self._fork_decoder(wav_path, start_utc)
 
@@ -485,6 +496,97 @@ class SlotWorker:
             else:
                 self._msqp_ok("noise watch")
         return wav_path
+
+    def _publish_ring_wav(self, fs, sl, slot_start_utc: float,
+                          start_off: Optional[int] = None,
+                          snapshot: Optional[dict] = None) -> Path:
+        """ring_fs: serve this slot from the ring instead of writing it (core/ring_fs.py).
+
+        Same name, same bytes and same WavStats as _write_spool_wav on the usb path; the file
+        lives in the ring file system under <radiod>-<mode>/, and nothing lands in the spool.
+        """
+        ceiled = int(math.ceil(slot_start_utc))
+        filename = (time.strftime("%Y%m%d_%H%M%S", time.gmtime(ceiled))
+                    + f"_{self._frequency_hz // 1000}.wav")
+        key = "-".join(self._spool_dir.parts[-2:]) + "/" + filename
+        wav_path = fs.path_for(key)
+        stats = _ring_fs.slot_stats(sl, self._ring.sample_rate,
+                                    self._msqp.scale_db if self._msqp is not None else None)
+        bad = stats.nonfinite_samples
+        self._episode(
+            "nonfinite", bad,
+            f"slot at {slot_start_utc:.0f} holds {bad} non-finite samples (NaN or inf) of "
+            f"{sl.n_samples}; the audio for jt9 has them as 0, the stats skip them"
+            "; logged once until the slots are clean again",
+            "non-finite samples cleared")
+        if self._get_anchor is not None:
+            self._slot_timing[wav_path] = self._timing_block(slot_start_utc, snapshot)
+        if _ring_fs.VERIFY and start_off is not None:
+            self._ring_verify[wav_path] = self._ring.extract_by_offset(start_off, sl.n_samples)
+        fs.publish(key, _ring_fs.SliceWav(sl, self._ring.sample_rate, stats.gain_db))
+        self._slot_stats[wav_path] = stats
+        if self._msqp is not None:
+            try:
+                self._msqp.on_slot(slot_start_utc, stats)
+            except Exception as e:  # noqa: BLE001 — the noise watch must never cost a decode
+                self._msqp_fault("noise watch", e)
+            else:
+                self._msqp_ok("noise watch")
+        return wav_path
+
+    def _finish_ring_slot(self, fs, key: str, wav_path: Path, slot_start: float,
+                          decodes: list) -> None:
+        """Retire a ring_fs slot.  A decoded slot the archive may keep is written to the spool
+        first, under its spool name, and then goes through _finish_slot as a real file."""
+        wav = fs.get(key)
+        ref = self._ring_verify.pop(wav_path, None)
+        if wav is not None and ref is not None:
+            self._verify_ring_wav(fs, wav, ref)
+        real = self._spool_dir / wav_path.name
+        keep = (wav is not None and self._msqp is not None and decodes
+                and wav_path in self._slot_stats)
+        if keep:
+            try:
+                real.parent.mkdir(parents=True, exist_ok=True)
+                with open(real, "wb") as f:
+                    f.write(wav.read(wav.size, 0))
+                _set_xattrs(real, self._ring.sample_rate, self._frequency_hz)
+                fs.stats["materialized"] += 1
+            except (OSError, ValueError) as e:
+                logger.warning("%s %d Hz: could not write decoded slot %s to the spool for the "
+                               "archive (%s)", self._mode.upper(), self._frequency_hz,
+                               real.name, e)
+                real.unlink(missing_ok=True)
+                keep = False
+        stats = self._slot_stats.pop(wav_path, None)
+        timing = self._slot_timing.pop(wav_path, None)
+        fs.remove(key)
+        if not keep:
+            return
+        self._slot_stats[real] = stats
+        if timing is not None:
+            self._slot_timing[real] = timing
+        self._finish_slot(real, slot_start, decodes)
+
+    def _verify_ring_wav(self, fs, wav, ref: Optional[np.ndarray]) -> None:
+        """METEOR_SCATTER_RING_FS_VERIFY: the bytes served must equal write_wav's for the
+        slot's plain copy, taken when it was published."""
+        import tempfile
+        try:
+            served = wav.read(wav.size, 0)
+            with tempfile.TemporaryDirectory() as td:
+                p = Path(td) / "ref.wav"
+                write_wav(path=p, samples=ref, sample_rate=self._ring.sample_rate,
+                          scale_db=self._msqp.scale_db if self._msqp is not None else None)
+                expected = p.read_bytes()
+        except Exception as e:  # noqa: BLE001 — a check must never cost a decode
+            logger.warning("ring_fs verify failed to run: %s", e)
+            return
+        fs.stats["verified"] += 1
+        if served != expected:
+            fs.stats["verify_mismatches"] += 1
+            logger.error("%s %d Hz: ring_fs VERIFY MISMATCH: %d served vs %d expected bytes",
+                         self._mode.upper(), self._frequency_hz, len(served), len(expected))
 
     def _episode(self, key: str, count: int, start_text: str, end_text: str) -> None:
         """Log a condition that can last many slots once when it starts and once when it clears.
@@ -569,6 +671,11 @@ class SlotWorker:
 
         The recording is the audio WAV, or in I/Q mode the I/Q WAV; the audio file goes either way.
         """
+        fs = _ring_fs.current() or _ring_fs._current
+        key = fs.key_for(wav_path) if fs is not None else None
+        if key is not None:
+            self._finish_ring_slot(fs, key, wav_path, slot_start, decodes)
+            return
         stats = self._slot_stats.pop(wav_path, None)
         timing = self._slot_timing.pop(wav_path, None)
         recording = self._iq_path(wav_path) if self._capture == "iq" else wav_path
@@ -805,7 +912,8 @@ class SlotWorker:
             )
 
         if self._spool_spots:
-            spots_path = wav_path.with_suffix(".spots.txt")
+            # Beside the spool WAV; a ring_fs slot has none, so its spool name is used.
+            spots_path = (self._spool_dir / wav_path.name).with_suffix(".spots.txt")
             try:
                 spots_path.parent.mkdir(parents=True, exist_ok=True)
                 with open(spots_path, "w", encoding="utf-8") as f:
