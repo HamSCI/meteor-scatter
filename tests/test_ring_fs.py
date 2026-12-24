@@ -167,6 +167,17 @@ class WorkerRingFsTests(unittest.TestCase):
             self.assertEqual([p for p in spool.rglob("*")
                               if p.is_file() and "work_" not in str(p)], [])
 
+    def test_verify_mode_checks_the_slot_and_leaves_nothing(self):
+        with tempfile.TemporaryDirectory() as td:
+            w, r, fs = self._worker(td, line=None)
+            with mock.patch.object(ring_fs, "VERIFY", True):
+                self._run(w, r, fs)
+            self.assertEqual(fs.stats["verified"], 1)
+            self.assertEqual(fs.stats["verify_mismatches"], 0)
+            spool = Path(td) / "spool"
+            self.assertEqual([p for p in spool.rglob("*")
+                              if p.is_file() and "work_" not in str(p)], [])
+
     def test_decoded_slot_reaches_the_archive_as_write_wav_bytes(self):
         from meteor_scatter.core.archive import Archive
         from meteor_scatter.core.frontend import FrontendLog

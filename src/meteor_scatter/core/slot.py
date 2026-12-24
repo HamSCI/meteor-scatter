@@ -571,17 +571,19 @@ class SlotWorker:
     def _verify_ring_wav(self, fs, wav, ref: Optional[np.ndarray]) -> None:
         """METEOR_SCATTER_RING_FS_VERIFY: the bytes served must equal write_wav's for the
         slot's plain copy, taken when it was published."""
-        import tempfile
+        # The reference goes through the real write_wav into the spool (the service's
+        # sandbox leaves /tmp read-only), and is deleted at once.
+        p = self._spool_dir / f".ringfs-verify-{os.getpid()}-{threading.get_ident()}.wav"
         try:
             served = wav.read(wav.size, 0)
-            with tempfile.TemporaryDirectory() as td:
-                p = Path(td) / "ref.wav"
-                write_wav(path=p, samples=ref, sample_rate=self._ring.sample_rate,
-                          scale_db=self._msqp.scale_db if self._msqp is not None else None)
-                expected = p.read_bytes()
+            write_wav(path=p, samples=ref, sample_rate=self._ring.sample_rate,
+                      scale_db=self._msqp.scale_db if self._msqp is not None else None)
+            expected = p.read_bytes()
         except Exception as e:  # noqa: BLE001 — a check must never cost a decode
             logger.warning("ring_fs verify failed to run: %s", e)
             return
+        finally:
+            p.unlink(missing_ok=True)
         fs.stats["verified"] += 1
         if served != expected:
             fs.stats["verify_mismatches"] += 1
