@@ -452,8 +452,12 @@ class MeteorScatterRecorder:
         if os.environ.get("METEOR_SCATTER_RING_FS", "") != "1":
             return None
         from meteor_scatter.core.ring_fs import RingFS
+        # Default outside the spool, which cleanup and status tools walk
+        # (B3-dev review): systemd's RuntimeDirectory= when the unit sets one.
         root = Path(self._paths.get("spool_dir", "/var/lib/meteor-scatter"))
-        fs = RingFS(Path(os.environ.get("METEOR_SCATTER_RING_FS_DIR") or root / ".ringfs"))
+        rt = (os.environ.get("RUNTIME_DIRECTORY") or "").split(":")[0]
+        default = Path(rt) / "ringfs" if rt else root / ".ringfs"
+        fs = RingFS(Path(os.environ.get("METEOR_SCATTER_RING_FS_DIR") or default))
         return fs if fs.start() else None
 
     # --- Per-source orchestration -------------------------------------

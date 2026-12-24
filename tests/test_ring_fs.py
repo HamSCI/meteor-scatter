@@ -225,3 +225,39 @@ class MountTests(unittest.TestCase):
             finally:
                 fs.stop()
             self.assertFalse(fs.mounted)
+
+
+class MountTimeoutTests(unittest.TestCase):
+    def test_a_mount_that_times_out_leaves_no_thread(self):
+        """B3-dev review: a slow mount must not leave the FUSE thread behind."""
+        import types
+        fake = types.SimpleNamespace(Operations=object, FuseOSError=OSError,
+                                     FUSE=lambda *a, **k: time.sleep(0.5))
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(ring_fs, "_load_mfusepy", lambda: fake):
+            fs = ring_fs.RingFS(Path(td) / "mnt")
+            self.assertFalse(fs.start(timeout=0.1))
+            self.assertFalse(fs._thread.is_alive())
+            self.assertIsNone(ring_fs.current())
+
+
+class Ka9qDeliveryTests(unittest.TestCase):
+    """RingSlice holds the ring's chunk arrays instead of copying them, which is
+    only safe while ka9q-python hands over a new array per delivery that shares
+    no memory with a packet buffer (B3-dev review).  If a buffer pool ever
+    changes that, this fails instead of audio being corrupted silently."""
+
+    def test_each_delivery_is_a_new_array_owning_its_samples(self):
+        from ka9q._delivery import DeliveryAssembler
+        from ka9q.stream_quality import StreamQuality
+        out = []
+        asm = DeliveryAssembler(sample_rate=SR, deliver_interval=1)
+        q = StreamQuality()
+        for k in range(3):
+            pkt = np.full(240, k + 1, dtype=np.float32)    # one packet, one piece
+            asm.add([pkt], [], 1000 + 240 * k, q, lambda s, qq: out.append(s))
+            pkt[:] = -9.0                                  # the buffer is reused
+        self.assertEqual(len(out), 3)
+        for k, s in enumerate(out):
+            np.testing.assert_array_equal(s, np.full(240, k + 1, dtype=np.float32))
+        self.assertFalse(np.shares_memory(out[0], out[1]))

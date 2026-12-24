@@ -1,7 +1,8 @@
 """ring_fs: slot WAVs served straight from the ring, with no file written.
 
 Opt-in with METEOR_SCATTER_RING_FS=1.  The daemon mounts a small read-only FUSE file system
-(libfuse3 through mfusepy) at METEOR_SCATTER_RING_FS_DIR, default <spool_dir>/.ringfs.  Each
+(libfuse3 through mfusepy) at METEOR_SCATTER_RING_FS_DIR, default $RUNTIME_DIRECTORY/ringfs
+when the unit sets RuntimeDirectory=, else <spool_dir>/.ringfs.  Each
 slot appears there as <radiod>-<mode>/<the spool name>, a 16-bit WAV whose bytes are made on
 demand from the ring's own chunks (ring.RingSlice): the same bytes write_wav would have put in
 the spool, without the 360 KB per channel per 15 s slot written to disk and read back.  jt9
@@ -200,7 +201,7 @@ class RingFS:
     def mounted(self) -> bool:
         return os.path.ismount(self.mountpoint)
 
-    def start(self, timeout: float = 5.0) -> bool:
+    def start(self, timeout: float = 20.0) -> bool:
         """Mount and serve.  Must be called from the main thread: libfuse installs
         SIGINT/SIGTERM/SIGHUP handlers when it starts, and this puts Python's back
         afterwards.  Returns False (logged) on failure."""
@@ -246,6 +247,10 @@ class RingFS:
                 except (ValueError, OSError):
                     pass
         if not self.mounted:
+            # A slow mount may still come up after we give up: take it down
+            # and end the FUSE thread, or it would outlive this RingFS with
+            # nobody to stop it (B3-dev review, 2026-12-24).
+            self._abandon()
             logger.warning("ring_fs: mount at %s failed (%s); writing real WAVs",
                            self.mountpoint, self._error or "timed out")
             return False
@@ -254,6 +259,16 @@ class RingFS:
         logger.info("ring_fs: serving slot WAVs from the ring at %s%s", self.mountpoint,
                     " (verifying every slot)" if VERIFY else "")
         return True
+
+    def _abandon(self) -> None:
+        """Unmount (lazily) whatever the FUSE thread mounted and wait for it."""
+        try:
+            subprocess.run(["fusermount3", "-u", "-z", str(self.mountpoint)],
+                           capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError) as e:
+            logger.warning("ring_fs: could not unmount %s: %s", self.mountpoint, e)
+        if self._thread is not None:
+            self._thread.join(timeout=10)
 
     def stop(self) -> None:
         global _current
