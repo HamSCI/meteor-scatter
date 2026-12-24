@@ -261,3 +261,46 @@ class Ka9qDeliveryTests(unittest.TestCase):
         for k, s in enumerate(out):
             np.testing.assert_array_equal(s, np.full(240, k + 1, dtype=np.float32))
         self.assertFalse(np.shares_memory(out[0], out[1]))
+
+
+class InheritedFdTests(unittest.TestCase):
+    """The unit's root ring_fs_mount makes the mount; the daemon serves the fd."""
+
+    def test_fd_names(self):
+        r, w = os.pipe()                 # a free fd stands in for /dev/fuse
+        try:
+            names = ["other"] * (r - 3) + ["ringfs"]
+            env = {"LISTEN_PID": str(os.getpid()), "LISTEN_FDS": str(len(names)),
+                   "LISTEN_FDNAMES": ":".join(names)}
+            os.set_inheritable(r, True)
+            with mock.patch.dict(os.environ, env):
+                self.assertEqual(ring_fs.inherited_fuse_fd(), r)
+                self.assertFalse(os.get_inheritable(r))
+            with mock.patch.dict(os.environ, dict(env, LISTEN_PID="1")):
+                self.assertIsNone(ring_fs.inherited_fuse_fd())
+        finally:
+            os.close(r)
+            os.close(w)
+
+    def test_up_only_once_init_is_answered(self):
+        import types
+        for answers in (True, False):
+            seen = {}
+
+            def fake_fuse(ops, target, **kw):
+                seen["target"] = target
+                if answers:
+                    ops.init("/")
+                time.sleep(0.3)
+
+            fake = types.SimpleNamespace(Operations=object, FuseOSError=OSError,
+                                         FUSE=fake_fuse)
+            with tempfile.TemporaryDirectory() as td, \
+                    mock.patch.object(ring_fs, "_load_mfusepy", lambda: fake), \
+                    mock.patch.object(ring_fs.subprocess, "run",
+                                      side_effect=AssertionError("no fusermount3")):
+                fs = ring_fs.RingFS(Path(td) / "mnt", fuse_fd=7)
+                self.assertIs(fs.start(timeout=0.2), answers)
+                self.assertEqual(seen["target"], "/dev/fd/7")
+                self.assertFalse((Path(td) / "mnt").exists())
+                fs.stop()

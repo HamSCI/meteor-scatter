@@ -451,13 +451,16 @@ class MeteorScatterRecorder:
         """
         if os.environ.get("METEOR_SCATTER_RING_FS", "") != "1":
             return None
-        from meteor_scatter.core.ring_fs import RingFS
+        from meteor_scatter.core.ring_fs import RingFS, inherited_fuse_fd
         # Default outside the spool, which cleanup and status tools walk
         # (B3-dev review): systemd's RuntimeDirectory= when the unit sets one.
         root = Path(self._paths.get("spool_dir", "/var/lib/meteor-scatter"))
         rt = (os.environ.get("RUNTIME_DIRECTORY") or "").split(":")[0]
         default = Path(rt) / "ringfs" if rt else root / ".ringfs"
-        fs = RingFS(Path(os.environ.get("METEOR_SCATTER_RING_FS_DIR") or default))
+        # An fd from the unit (ring_fs_mount, as root) is served as is: the daemon then
+        # needs no privilege to mount.
+        fs = RingFS(Path(os.environ.get("METEOR_SCATTER_RING_FS_DIR") or default),
+                    fuse_fd=inherited_fuse_fd())
         return fs if fs.start() else None
 
     # --- Per-source orchestration -------------------------------------

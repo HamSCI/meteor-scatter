@@ -1,0 +1,20 @@
+# Opt-in ring_fs for meteor-scatter@<inst>, keeping the unit's sandbox
+# (NoNewPrivileges=yes, no CAP_SYS_ADMIN).  Install as
+#   /etc/systemd/system/meteor-scatter@.service.d/60-ring-fs.conf
+# then daemon-reload and restart.  Needs fuse3 (apt) and mfusepy.
+#
+# Root (ExecStartPre=+) mounts the FUSE file system and hands the /dev/fuse
+# fd to systemd's fd store; the daemon serves it as /dev/fd/N
+# (meteor_scatter/core/ring_fs_mount.py).  nsenter puts the mount in PID 1's
+# mount namespace: even a '+' command gets a private one, and the mount
+# would die with it.
+# Tested on Debian 13 (systemd 257): AI6VN-1 and KPH1, 2026-12-24.
+# For trials add Environment=METEOR_SCATTER_RING_FS_VERIFY=1.
+[Service]
+NotifyAccess=exec
+FileDescriptorStoreMax=1
+Environment=METEOR_SCATTER_RING_FS=1
+Environment=METEOR_SCATTER_RING_FS_DIR=/run/meteor-scatter-ringfs/%I
+Environment=FUSE_LIBRARY_NAME=fuse3
+ExecStartPre=+/usr/bin/nsenter -t 1 -m -- /opt/git/sigmond/meteor-scatter/venv/bin/python3 -m meteor_scatter.core.ring_fs_mount mount /run/meteor-scatter-ringfs/%I meteorscat --fsname meteor-ringfs
+ExecStopPost=+/usr/bin/nsenter -t 1 -m -- /opt/git/sigmond/meteor-scatter/venv/bin/python3 -m meteor_scatter.core.ring_fs_mount umount /run/meteor-scatter-ringfs/%I
