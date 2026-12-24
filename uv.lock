@@ -120,6 +120,7 @@ dependencies = [
     { name = "hamsci-dsp" },
     { name = "hs-uploader" },
     { name = "ka9q-python" },
+    { name = "mfusepy" },
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "tomli", marker = "python_full_version < '3.11'" },
@@ -137,12 +138,22 @@ requires-dist = [
     { name = "hamsci-dsp", editable = "../hamsci-dsp" },
     { name = "hs-uploader", editable = "../hs-uploader" },
     { name = "ka9q-python", editable = "../ka9q-python" },
+    { name = "mfusepy", specifier = ">=3.2.0" },
     { name = "numpy", specifier = ">=1.24.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.0" },
     { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2.0" },
     { name = "zstandard", specifier = ">=0.22.0" },
 ]
 provides-extras = ["dev"]
+
+[[package]]
+name = "mfusepy"
+version = "3.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/cb/0d/d2bb9376fceea6199ecf53d4c563d51128f08e730820029ba3b4190740e8/mfusepy-3.2.0.tar.gz", hash = "sha256:5e149ef4ce22516996fce232251da7569c2b6bfd9e28b10a7503eae59d88b0d3", size = 78172, upload-time = "2026-11-25T21:48:40.028Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fd/c8/20e55f544b82799b141107eac7cf29304989549ff429254b0998aee15e30/mfusepy-3.2.0-py3-none-any.whl", hash = "sha256:5cbcb155f8483e27b4bd2ac8d2b4b8c36b84b353847bef616ee8f447475baa6a", size = 40247, upload-time = "2026-11-25T21:48:38.939Z" },
+]
 
 [[package]]
 name = "numpy"

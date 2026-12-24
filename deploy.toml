@@ -95,9 +95,19 @@ name    = "ka9q-python"
 version = "3.6.0"
 venv    = "/opt/git/sigmond/meteor-scatter/venv"
 
+[[deps.pypi]]
+name    = "mfusepy"
+version = "3.2.0"
+venv    = "/opt/git/sigmond/meteor-scatter/venv"
+
 [[deps.apt]]
 name = "whiptail"
 note = "optional UI for `meteor-scatter config init|edit` interactive wizard; absent → stdin-prompt fallback in configurator.py"
+
+[[deps.apt]]
+name = "fuse3"
+optional = true
+note = "libfuse3 for ring_fs (METEOR_SCATTER_RING_FS=1, systemd/60-ring-fs.conf.example); absent -> spool WAVs as before. Sigmond's install.sh installs it."
 
 # ---------------------------------------------------------------------------
 # Sigmond UI hooks (drop-in registration for `smd watch` + TUI Activity).

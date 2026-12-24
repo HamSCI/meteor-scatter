@@ -134,7 +134,7 @@ class SliceWav:
 
 def _load_mfusepy():
     os.environ.setdefault("FUSE_LIBRARY_NAME", "fuse3")
-    import mfusepy  # noqa: WPS433  (optional dependency)
+    import mfusepy  # noqa: WPS433  (imported only when ring_fs is on)
     return mfusepy
 
 
