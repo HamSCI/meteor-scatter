@@ -286,12 +286,31 @@ disciplined — but read the restart-cost section first.
 ## MSQP
 
 The HamSCI Meteor Scatter QSO Party asks every entrant for a WAV recording of each decode,
-gathered into one zip and uploaded to Zenodo.  meteor-scatter keeps those recordings all year
-and builds the upload for you.  You press the last button yourself.
+gathered into one zip and uploaded to Zenodo.  meteor-scatter keeps those recordings
+during a party and builds the upload for you.  You press the last button yourself.
+
+### When the station keeps recordings
+
+The station reports spots all year.  It keeps recordings only during a party, on the UTC days
+the organisers announce.  Each release carries the dates known when it was built
+(`src/meteor_scatter/msqp_dates.py`).  The daemon logs one line at start that names the party
+running now or the next one, or says it knows no later date.  `inventory --json` reports the
+same under `msqp`: `archive_when`, `keeping_recordings` and `next_party`.
+
+When the organisers announce a party your release lacks, add it before the party starts and
+restart the daemon.  Nobody can recover a recording the station did not keep.
+
+```toml
+[msqp]
+parties = ["2027-01-03/2027-01-05"]   # first and last UTC day, both included
+```
+
+`archive_when = "always"` keeps every decoded recording all year.  Recordings already in the
+archive stay until the caps below remove them.
 
 ### What the station keeps
 
-When jt9 decodes something in a slot, the daemon moves that slot's WAV into the archive and
+During a party, when jt9 decodes something in a slot, the daemon moves that slot's WAV into the archive and
 writes a JSON sidecar beside it.  A slot with no decode goes away as before.  The layout:
 
 ```

@@ -9,6 +9,8 @@ import warnings
 from pathlib import Path
 from typing import Any, Optional
 
+from .msqp_dates import ARCHIVE_WHEN, parse_party
+
 try:
     import tomllib
 except ModuleNotFoundError:
@@ -111,6 +113,11 @@ MSQP_DEFAULTS: dict[str, Any] = {
     # "complex64" keeps a decoded slot's I/Q as the F32 WAV; "f16" keeps it as <stem>.iq16.zst
     # (binary16 x 4096, half the size).  Only capture = "iq" slots have I/Q to convert.
     "archive_dtype": "complex64",
+    # "party": keep a decoded slot's recording only during a Meteor Scatter QSO Party (the dates
+    # in msqp_dates.py, plus parties below).  "always" / "never" do as they say.
+    "archive_when": "party",
+    # Party dates this release does not know yet: ["2027-01-03/2027-01-05"], UTC days, inclusive.
+    "parties": [],
     "archive_max_days": 90,
     "archive_max_gb": 2.0,
     "operator": "",
@@ -231,6 +238,17 @@ def get_msqp(config: dict) -> dict:
         raise ValueError(f'msqp.exclude_calls must be a list of callsigns, like ["KE0OP"]; '
                          f"got {calls!r}")
     raw["exclude_calls"] = list(dict.fromkeys(c.strip().upper() for c in calls))
+    if raw["archive_when"] not in ARCHIVE_WHEN:
+        raise ValueError(f'msqp.archive_when must be "party", "always" or "never"; '
+                         f'got {raw["archive_when"]!r}')
+    if not isinstance(raw["parties"], list):
+        raise ValueError(f'msqp.parties must be a list, like ["2027-01-03/2027-01-05"]; '
+                         f'got {raw["parties"]!r}')
+    for party in raw["parties"]:
+        try:
+            parse_party(party)
+        except ValueError as exc:
+            raise ValueError(f"msqp.parties: {exc}") from None
     if raw["archive_dtype"] not in ("complex64", "f16"):
         raise ValueError(f'msqp.archive_dtype must be "complex64" or "f16"; '
                          f'got {raw["archive_dtype"]!r}')
@@ -275,7 +293,7 @@ DEFAULT_PRESET = "usb"
 DEFAULT_ENCODING = "s16be"
 # [radiod.msk144] capture: "usb" asks radiod for 12 kHz USB audio per frequency (today's path);
 # "iq" asks for one F32 I/Q channel per frequency, makes the audio from it, and keeps the I/Q of
-# every decoded slot.  "usb" stays the default until the side-by-side proof passes.
+# slots decoded in an MSQP.  "usb" stays the default until the side-by-side proof passes.
 CAPTURE_MODES = ("usb", "iq")
 DEFAULT_CAPTURE = "usb"
 # capture = "iq" asks radiod for the `usb` preset's passband, in Hz relative to the dial frequency.
@@ -332,7 +350,7 @@ def load_config(path: Path | None = None) -> dict:
 # every spot would reach wsprdaemon.org and PSKReporter twice under one reporter id.
 VARIANTS: dict[str, dict[str, Any]] = {
     # capture = "iq" is the point of the variant, so it overrides the copied [radiod.msk144];
-    # the archive cap defaults higher because every decoded slot keeps its F32 I/Q.
+    # the archive cap defaults higher because a slot decoded in a party keeps its F32 I/Q.
     "f32": {"capture": "iq", "archive_max_gb": 20.0},
 }
 

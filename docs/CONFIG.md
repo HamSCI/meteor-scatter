@@ -70,6 +70,8 @@ runs on without an archive.  `validate` warns about it, and `config apply` refus
 | Key | Default | Meaning |
 |---|---|---|
 | `archive_dir` | `/var/lib/meteor-scatter/archive` | Archive root. Each instance writes under `<archive_dir>/<instance>/<band>/<YYYYMMDD>/`, where `<instance>` is the reporter id made safe for a path. Keep it on the spool's filesystem so keeping a recording is a rename. The unit's `ProtectSystem=strict` lets the daemon write only under its `ReadWritePaths`, which include `/var/lib/meteor-scatter`. Put the archive anywhere else and the daemon cannot write there: archiving stops with one warning. A systemd drop-in that adds the directory to `ReadWritePaths` lifts that. |
+| `archive_when` | `"party"` | When to keep a decoded slot's recording. `"party"` keeps it only during a Meteor Scatter QSO Party. `"always"` keeps every one, `"never"` keeps none. Spots go out all year whatever this says. |
+| `parties` | `[]` | Party dates this release does not carry, such as `["2027-01-03/2027-01-05"]`: first and last UTC day, both included, at most 31 days. They add to the dates in `src/meteor_scatter/msqp_dates.py`. |
 | `archive_max_days` | `90` | How many days the archive keeps, today included. With 90 it keeps today and the 89 days before it; the hourly prune deletes older days. A positive integer. |
 | `archive_max_gb` | `2.0` | Delete the oldest days until the instance's archive fits. A positive number. The age cap and the size cap both apply. |
 | `operator` | `""` | Operator names and calls for the Zenodo record. `msqp package` refuses while empty. |
