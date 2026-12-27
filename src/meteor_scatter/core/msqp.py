@@ -2,7 +2,8 @@
 
 MsqpRuntime holds one radiod's archive, front-end log and listener; MsqpChannel holds one band's
 share of it.  SlotWorker calls on_slot() for every slot it writes and on_decoded() for every slot
-jt9 decoded something in.  A recording that on_decoded() does not keep is the SlotWorker's to
+jt9 decoded something in.  Outside a Meteor Scatter QSO Party on_decoded() keeps nothing unless
+[msqp] archive_when says otherwise (msqp_dates.py).  A recording that on_decoded() does not keep is the SlotWorker's to
 delete, as before.
 """
 from __future__ import annotations
@@ -20,6 +21,7 @@ from meteor_scatter.core.frontend import FrontendLog
 from meteor_scatter.core.iq import IQ_HIGH_EDGE_HZ, IQ_LOW_EDGE_HZ
 from meteor_scatter.core.noise_watch import NoiseWatch
 from meteor_scatter.core.wav import WavStats
+from meteor_scatter.msqp_dates import PartySchedule
 
 logger = logging.getLogger(__name__)
 
@@ -139,8 +141,10 @@ class MsqpChannel:
     def __init__(self, archive: Archive, frontend: FrontendLog, freq_hz: int, reporter_id: str,
                  scale_db: Optional[float], noise: NoiseWatch, version: str,
                  cadence_sec: float = 15.0, noise_log: Optional[Path] = None,
-                 preset: str = "usb", capture: str = "usb"):
+                 preset: str = "usb", capture: str = "usb",
+                 schedule: Optional[PartySchedule] = None):
         self._archive = archive
+        self._schedule = schedule or PartySchedule("always")
         self._frontend = frontend
         self.freq_hz = freq_hz
         self._reporter_id = reporter_id
@@ -200,7 +204,10 @@ class MsqpChannel:
                    stats: WavStats, decodes: list, timing: Optional[dict] = None) -> bool:
         """Keep one decoded recording.  True when it moved into the archive; False leaves
         wav_path for the caller to delete.  Any failure counts, warns once on the change and
-        logs once on recovery: a persistent fault never writes a line per slot."""
+        logs once on recovery: a persistent fault never writes a line per slot.  A slot the
+        schedule does not want returns False and counts as neither kept nor failed."""
+        if not self._schedule.wanted(slot_start_utc):
+            return False
         try:
             frontend = self._frontend.window(slot_start_utc, slot_start_utc + self._cadence,
                                              sample_rate)
@@ -246,6 +253,9 @@ class MsqpRuntime:
         self.archive = Archive(Path(msqp_cfg["archive_dir"]) / instance_dirname(instance_id),
                                msqp_cfg["archive_max_days"], msqp_cfg["archive_max_gb"],
                                msqp_cfg.get("archive_dtype", "complex64"))
+        self.schedule = PartySchedule(msqp_cfg.get("archive_when", "party"),
+                                      msqp_cfg.get("parties", ()))
+        logger.info("MSQP archive %s: %s", instance_id, self.schedule.describe(time.time()))
         self.frontend = FrontendLog()
         self._listener = None
         self._version = version
@@ -281,7 +291,7 @@ class MsqpRuntime:
                          NoiseWatch(noise_cal_dbfs), self._version, cadence_sec=cadence_sec,
                          noise_log=(self._spool_root / f"noise-{int(freq_hz)}.txt"
                                     if self._spool_root else None),
-                         preset=preset, capture=capture)
+                         preset=preset, capture=capture, schedule=self.schedule)
         self.channels.append(ch)
         return ch
 
@@ -302,6 +312,9 @@ class MsqpRuntime:
         now = time.time()
         state = {"written_at": now,
                  "archive_root": str(self.archive.root),
+                 "archive_when": self.schedule.when,
+                 "keeping_recordings": self.schedule.wanted(now),
+                 "next_party": self.schedule.next_party(now),
                  "archive": self.archive.usage(datetime.now(timezone.utc).date()),
                  "frontend_last_packet_age_sec": (now - fe.t) if fe else None,
                  "channels": [c.state() for c in self.channels]}

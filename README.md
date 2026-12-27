@@ -18,7 +18,7 @@ ping it hears. It is passive monitoring, not QSO operation.
 radiod (ka9q-radio)
   │   RTP multicast, one stream per MSK144 channel (usb, 12 kHz, s16be;
   │   or, with `capture = "iq"`, F32 I/Q, from which the audio is made and
-  │   whose I/Q is kept for every decoded slot — see docs/CONFIG.md)
+  │   whose I/Q is kept for slots decoded in an MSQP — see docs/CONFIG.md)
   ▼
 meteor-scatter daemon (one per radiod)
   ├─ per-channel: RTP-anchored SlotClock → ring → T/R slot WAV
@@ -219,7 +219,8 @@ forwards them to pskreporter.info. `deposit` is the route sigmond
 writes. The code still holds the older modes, reachable only by explicit
 config: `direct` POSTs to pskreporter.info through hs-uploader's
 `PskReporterTcp` transport, and `off` leaves the rows unflagged for the
-station's hs-uploader daemon. `meteor-scatter msqp` keeps and packages the MSQP archive
+station's hs-uploader daemon. `meteor-scatter msqp` packages the MSQP archive,
+which the daemon fills only during a party
 (see [docs/OPERATIONS.md](docs/OPERATIONS.md), "MSQP"); `[msqp]
 archive_dtype = "f16"` keeps `capture = "iq"` slots at half size.
 

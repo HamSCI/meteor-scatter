@@ -69,6 +69,8 @@ freqs_hz      = [
 
 # Meteor Scatter QSO Party archive (docs/OPERATIONS.md, "MSQP").
 #[msqp]
+#archive_when      = "party"   # keep recordings only during an MSQP; "always" or "never" also work
+#parties           = []   # dates this release lacks, e.g. ["2027-01-03/2027-01-05"] (UTC days)
 #archive_max_days  = 90
 #archive_max_gb    = 2
 #archive_dtype    = "complex64"   # "f16" keeps capture = "iq" slots as half-size <stem>.iq16.zst

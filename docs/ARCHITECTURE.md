@@ -350,7 +350,8 @@ restarting RTP streams.
   never called with `destination=`; the resolved address is read back
   from `ChannelInfo` for the inventory payload (contract §7).
 - **Subprocess only for decoding.** The uploader is in-process.
-- **Decoded recordings go to the MSQP archive.** When jt9 decodes at least one
+- **Decoded recordings go to the MSQP archive during a party.** On the UTC days in
+  `msqp_dates.py` or `[msqp] parties` (`archive_when` overrides), when jt9 decodes at least one
   line in a slot, `core/msqp.py` moves that slot's WAV into
   `<archive_dir>/<instance>/<band>/<YYYYMMDD>/` and writes a JSON sidecar beside
   it. Any other WAV is deleted, as before. An age cap and a size cap prune the
