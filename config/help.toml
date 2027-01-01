@@ -13,14 +13,15 @@
 # --- Station -------------------------------------------------------
 
 [station.callsign]
-title          = "Amateur callsign"
-help           = """Your amateur radio callsign (uppercase).
+title          = "Reporter callsign"
+help           = """Your amateur radio callsign (uppercase), with any suffix
+your spots are reported under, such as K9TRV-2.
 
 Used as the PSKReporter reporter identity for every spot uploaded.
-If sigmond's coordination.env already records a callsign for this
-host, that value is pre-filled."""
+If sigmond's coordination.env already records a reporter id or callsign
+for this host, that value is pre-filled."""
 example        = "AC0G"
-validator_hint = "1-9 letters/digits/slashes"
+validator_hint = "1-20 letters/digits/slashes/hyphens"
 required       = true
 
 [station.grid_square]

@@ -168,7 +168,7 @@ if isinstance(node, dict):
 
 # -------- validators --------------------------------------------------
 
-valid_callsign()       { [[ "$1" =~ ^[A-Za-z0-9/]{1,9}$ ]]; }
+valid_callsign()       { [[ "$1" =~ ^[A-Za-z0-9/-]{1,20}$ ]]; }
 # Maidenhead 6-10 chars: field (A-R) + square (0-9) + alpha-num
 # subsquare etc.  Accept case-insensitive; canonicalize before write.
 valid_grid()           { [[ "$1" =~ ^[A-Ra-r]{2}[0-9]{2}[A-Za-z0-9]{2,8}$ ]]; }
@@ -300,6 +300,8 @@ raw TOML' from the menu to open the file in \$EDITOR."
 collect_station() {
     local callsign grid antenna
     callsign=$(current_value station callsign)
+    # The reporter id first (e.g. K9TRV-2): it is the name spots are filed under.
+    [[ -z "$callsign" ]] && { callsign="$(seed_from_coord_env STATION_REPORTER_ID)"; callsign="${callsign//=//}"; }
     [[ -z "$callsign" ]] && callsign="$(seed_from_coord_env STATION_CALL)"
     [[ -z "$callsign" ]] && callsign="$(seed_from_coord_env STATION_CALLSIGN)"
     grid=$(current_value station grid_square)
