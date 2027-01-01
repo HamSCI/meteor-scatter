@@ -14,6 +14,7 @@ Three operator-facing paths:
    ``--non-interactive``, or when stdout isn't a TTY.  Implements
    CONTRACT-v0.5 §14: sigmond invokes via ``smd config init|edit
    meteor-scatter [<instance>]``, passing ``STATION_CALL``,
+   ``STATION_REPORTER_ID``,
    ``STATION_GRID``, ``SIGMOND_INSTANCE``, and
    ``SIGMOND_RADIOD_STATUS`` as advisory defaults.
 
@@ -538,20 +539,25 @@ def _default_reporter_callsign(call: str) -> str:
     """Compose the reporter callsign default from the bare callsign per
     CONTRACT-v0.5 §14.6:
 
-    - single radiod (SIGMOND_RADIOD_COUNT == 1 or unset): bare callsign.
+    - single radiod (SIGMOND_RADIOD_COUNT == 1 or unset): the station's
+      reporter id (STATION_REPORTER_ID, e.g. "K9TRV-2") when sigmond
+      passes one, else the bare callsign.  deploy.toml's
+      [contract.identity.keys] names the same source.
     - multi-radiod: AC0G/B<n> where n is SIGMOND_RADIOD_INDEX, falling
       back to 1 when not set.
 
-    Returns "" when no callsign is known.
+    Returns "" when neither is known.
     """
-    if not call:
-        return ""
     try:
         count = int(os.environ.get("SIGMOND_RADIOD_COUNT", "1") or "1")
     except ValueError:
         count = 1
     if count <= 1:
-        return call
+        # "=" is sigmond's path-safe spelling of "/".
+        reporter = os.environ.get("STATION_REPORTER_ID", "").strip()
+        return reporter.replace("=", "/") or call
+    if not call:
+        return ""
     try:
         index = int(os.environ.get("SIGMOND_RADIOD_INDEX", "1") or "1")
     except ValueError:

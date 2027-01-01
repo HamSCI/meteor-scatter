@@ -125,6 +125,34 @@ class ReporterDefaultTests(unittest.TestCase):
             self.assertEqual(
                 configurator._default_reporter_callsign('AC0G'), 'AC0G/B1')
 
+    def test_single_radiod_uses_the_reporter_id(self):
+        # Found in psk-recorder at K9TRV-2, 2026-12-31: config init wrote
+        # K9TRV, the station's call.
+        for rid, want in (('K9TRV-2', 'K9TRV-2'), ('AC0G=B4', 'AC0G/B4'),
+                          ('', 'K9TRV')):
+            with mock.patch.dict(os.environ, {
+                    'SIGMOND_RADIOD_COUNT': '1', 'STATION_REPORTER_ID': rid}):
+                self.assertEqual(
+                    configurator._default_reporter_callsign('K9TRV'), want)
+
+    def test_multi_radiod_keeps_the_index_form(self):
+        with mock.patch.dict(os.environ, {
+                'SIGMOND_RADIOD_COUNT': '2', 'SIGMOND_RADIOD_INDEX': '2',
+                'STATION_REPORTER_ID': 'AC0G-9'}):
+            self.assertEqual(
+                configurator._default_reporter_callsign('AC0G'), 'AC0G/B2')
+
+    def test_init_writes_the_reporter_id(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / 'cfg.toml'
+            with mock.patch.dict(os.environ, {
+                    'STATION_CALL': 'K9TRV', 'STATION_REPORTER_ID': 'K9TRV-2',
+                    'STATION_GRID': 'EN82bi', 'SIGMOND_RADIOD_COUNT': '1',
+                    'SIGMOND_RADIOD_STATUS': 'r-status.local'}):
+                self.assertEqual(configurator.cmd_config_init(
+                    _ns(config=target, non_interactive=True)), 0)
+            self.assertIn('callsign    = "K9TRV-2"', target.read_text())
+
     def test_empty_call_yields_empty(self):
         self.assertEqual(configurator._default_reporter_callsign(''), '')
 
